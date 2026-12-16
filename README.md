@@ -2,6 +2,16 @@
 
 By [Woo-Jeonghyeon](https://github.com/Woo-Jeonghyeon)
 
+<p align="center">
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ca8f233/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/501509b5d67fc2c6480d726d599a04d0c816aaa8/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ca8f233/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ca8f233">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
+</p>
+
+The preview loops from 4.5 to 10.5 seconds. The full replay includes the opening intersection, where gaps in the reconstruction are visible. The frame rate describes playback of a precomputed scene.
+
 HW4 Reality View reconstructs a moving car’s surroundings from six cameras and renders the scene from above and behind the car. This independent research project draws inspiration from Tesla Reality View and has no affiliation with Tesla.
 
 The pipeline aligns lane markings observed at different times in a common road coordinate system. It combines a static scene reconstructed with 3D Gaussian Splatting (3DGS), road textures projected from camera images, and independently tracked vehicles.
@@ -280,10 +290,10 @@ Both sides of the road texture comparison use the same corrected Gaussians. The 
 
 ## Sources and licensing
 
-- **Drive recording** — [Tesla FSD Drive by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/tesla-fsd-drive-5min).
+- **Drive recording** — [Tesla FSD Drive by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/tesla-fsd-drive-5min), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The demo reconstructs a new viewpoint from six synchronized cameras on a Model Y.
 - **Initial camera geometry** — [DashSplat’s HW4 calibration table](https://github.com/R44VC0RP/dashsplat/blob/56c652ff96df4667009f3e7e2bb30985e1963c2f/pipeline/calib/REPORT.md). Values may vary with the vehicle and camera mounting.
 - **Vehicle segmentation** — [YOLO26 ONNX](https://huggingface.co/unileon-robotics/YOLO26-ONNX).
-- **Ego vehicle visualization** — [2024 Tesla Model 3 by RBLXSupercars](https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0) and [DashSplat’s model processing notes](https://github.com/R44VC0RP/dashsplat/blob/main/THIRD_PARTY.md).
+- **Ego vehicle visualization** — [2024 Tesla Model 3 by RBLXSupercars](https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [DashSplat](https://github.com/R44VC0RP/dashsplat/blob/main/THIRD_PARTY.md) prepared the mesh and separated the wheels. The viewer adds custom paint, shading, and wheel animation.
 
 Each external asset is subject to its provider’s terms. This repository has no separate distribution license.
 
