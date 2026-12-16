@@ -10,7 +10,7 @@ ORDER = ('front', 'left_pillar', 'right_pillar', 'left_repeater', 'right_repeate
 
 
 def main():
-    sources = (ROOT / 'tools/sources.txt').read_text(encoding='utf8').splitlines()
+    sources = (ROOT.parent / 'tools/sources.txt').read_text(encoding='utf8').splitlines()
     modules = {Path(name).stem for name in sources if name.endswith('.py')}
     external = set("PIL cv2 duckdb imageio_ffmpeg moderngl numpy onnxruntime pycolmap scipy torch".split())
     for path in sources:
