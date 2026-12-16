@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "scene": "clip_00",
+  "clock": {
+    "frames": 600,
+    "hz": 30,
+    "first_seq": 372,
+    "last_seq": 1090
+  },
+  "inputs": {
+    "rig_20s_models.json": "89f84a6d8fb7ac467cb805b5ce6fee1859f1bb448f759b9b6c906ed7cfa6d37e",
+    "fixed_20s.json": "1c7aa8c66355bf0ec35b01e1827c409d4105c09453ba04ef11c67c35b8d3b2b1",
+    "trajectory.csv": "a101b8efa39ca654726de5400ac70e74a1e3b4777aa33105db29359437cc9241",
+    "traffic_masks.json": "a46e84ed62a3cbd4ee4fbccc6b0c3923fdaf61deb497e2f37e7882253908c950"
+  },
+  "canvas_wh": [
+    640,
+    360
+  ],
+  "ego_display_shift_m": -0.42,
+  "adjustments": {
+    "front": null,
+    "left_repeater": {
+      "east": 0.0,
+      "north": 0.0,
+      "dx": -32.5,
+      "dy": -7,
+      "slope": -0.16,
+      "pivot": 296,
+      "width": 1.0,
+      "x0": 145.0
+    },
+    "left_pillar": {
+      "east": 0.0,
+      "north": 0.0,
+      "dx": -0.4,
+      "dy": 0.0,
+      "slope": -0.24,
+      "pivot": 215,
+      "width": 0.9,
+      "x0": 145.0
+    },
+    "right_pillar": {
+      "east": 0.0,
+      "north": 0.0,
+      "dx": -6,
+      "dy": -3,
+      "slope": 0.0,
+      "pivot": 200,
+      "width": 1.0,
+      "x0": 540
+    },
+    "right_repeater": {
+      "east": 0.12,
+      "north": 0.84,
+      "dx": 0.0,
+      "dy": 0.0,
+      "slope": -0.085,
+      "pivot": 270,
+      "width": 1.06,
+      "x0": 480
+    },
+    "back": null
+  },
+  "right_repeater_inverse_m": {
+    "shift": 0.4867,
+    "inner": 1.5,
+    "outer": 2.9
+  }
+}

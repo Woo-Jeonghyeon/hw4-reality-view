@@ -1,0 +1,10 @@
+-r requirements.txt
+opencv-python
+scipy
+Pillow
+duckdb
+imageio-ffmpeg
+pycolmap
+onnxruntime
+moderngl
+torch

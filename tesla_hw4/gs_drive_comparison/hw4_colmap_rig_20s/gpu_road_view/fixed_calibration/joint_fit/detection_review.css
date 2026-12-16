@@ -1,0 +1,37 @@
+#detViewer {
+  --teal:#8ae0d0;--dim:#aec1cb;color:#e8f0f4;
+  width: min(1390px,96vw,max(710px,calc((96dvh - 224px) * 1.53)));
+  max-width:96vw;max-height:96dvh;overflow:auto;
+  border:1px solid #38515b;background:#10191f;
+  border-radius:16px;padding:14px 18px;font:14px system-ui,sans-serif;
+  box-shadow:0 15px 72px #0009;
+}
+#detViewer::backdrop{background:#03080ceb}
+#detViewer :is(.dvTitle,.dvTags,.dvOptions,.dvBottom,.dvOptions label){
+ display:flex;align-items:center;gap:8px;flex-wrap:wrap
+}
+#detViewer :is(h2,figure){margin:0}
+#detViewer h2{font-size:20px;letter-spacing:-.04em}
+#detViewer .dvTitle span{color:var(--dim);font-size:13px}
+#detViewer .dvTags{margin-left:auto;font-size:12px;gap:12px}
+#detViewer .dvOptions{margin:11px 0}
+#detViewer :is(button,select){font-size:13px;padding:6px 10px;border-radius:7px;line-height:18px}
+#detViewer button:hover{background:#30434c}
+#detViewer button:disabled{opacity:.45}
+#detViewer #detCamera{border-color:#4d877e;color:var(--teal);font-weight:650}
+#detViewer .dvOptions label{font-size:13px;gap:5px}
+#detViewer .dvOptions label:first-of-type{margin-left:auto}
+#detViewer .dvPanels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+#detViewer figure{overflow:hidden;border-radius:7px;background:#1c2b34}
+#detViewer figcaption{display:flex;justify-content:space-between;padding:5px 11px;font-weight:650;font-size:13px;color:var(--teal)}
+#detViewer figcaption span{color:#d7e4eb;font-weight:500}
+#detViewer #detPlay{background:var(--teal);color:#11222a;font-weight:700;width:76px}
+#detViewer :is(#detPrev,#detNext){font-size:21px;width:32px}
+#detViewer .dvBottom{margin:12px 0 0}
+#detViewer #detClock{font-size:13px;font-variant-numeric:tabular-nums;min-width:103px;text-align:center}
+#detViewer #detReturn{color:var(--teal);border-color:#467f76}
+#detViewer .dvHelp{font-size:12px;color:var(--dim);margin-top:9px}
+#detViewer #detWait{padding:7px;color:var(--teal)}
+@media(max-height:820px){#detViewer{padding:9px 13px}#detViewer .dvTags{display:none}#detClose{margin-left:auto}#detViewer .dvOptions{gap:5px;margin:6px 0}#detViewer :is(button,select){padding:4px 7px}#detViewer .dvBottom{margin-top:6px}#detViewer .dvHelp{margin-top:6px}}
+@media(max-width:750px){#detViewer .dvTags{display:none}#detClose{margin-left:auto}#detViewer .dvOptions label:first-of-type{margin-left:0}}
+@media(max-width:550px){#detViewer .dvPanels{grid-template-columns:1fr}#detViewer .dvBottom{position:sticky;bottom:0;background:#10191f;padding-block:8px}}

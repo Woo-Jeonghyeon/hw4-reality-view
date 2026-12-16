@@ -1,0 +1,1873 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HW4 · 20초 차선과 사진 노면</title>
+<script src="approved_road.js"></script>
+<script src="registered_surface.js"></script>
+<script src="joint_road.js?v=curves-2"></script>
+<link rel="stylesheet" href="fixed_calibration/joint_fit/manual_road/adjust.css">
+<script defer src="fixed_calibration/joint_fit/manual_road/adjust.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101518;color:#e7ecec;font:15px system-ui,sans-serif}
+main{max-width:1450px;margin:auto;padding:clamp(12px,3vw,40px)}
+h1{font-size:clamp(22px,3vw,34px);margin:0 0 5px}p{color:#afbfc3;margin:0 0 20px}
+.labels,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.labels{margin:20px 0 6px;gap:0}.labels b{flex:1;font-size:14px;font-weight:550}
+#stage{position:relative;background:#101215}canvas{display:block;width:100%;height:auto;touch-action:none}
+#ego{position:absolute;inset:0;pointer-events:none}.tools{padding:12px 0}button,select{font:inherit;background:#202d33;color:#e7ecec;padding:6px 10px;border:1px solid #47595e;border-radius:5px}
+button{cursor:pointer}input[type=range]{flex:1;min-width:110px;accent-color:#78cebf}output,pre{font-variant-numeric:tabular-nums}
+#stage.single{max-width:780px;margin:auto}pre{white-space:pre-wrap;color:#a9dacf}.tools a{color:#a9dacf}
+input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;accent-color:#7dd7c4;cursor:pointer}
+.tools label:not([hidden]){display:inline-flex;align-items:center;gap:7px;cursor:pointer;padding:5px 0}
+.tools label:has(input:disabled){color:#89979a;cursor:default}
+.tools input:disabled{cursor:default}
+.tools{gap:10px 18px;padding:6px 0}
+#roadStatus{display:block;color:#b5cdd2;font-size:14px;min-height:1.45em}
+#mode{max-width:100%}
+#laneCompare[aria-pressed=true]{color:#102425;background:#90d4c9;border-color:#90d4c9}
+#sourceWrap.source-compare.lane-pair{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+@media(max-width:850px){#sourceWrap.source-compare.lane-pair{grid-template-columns:minmax(0,1fr)}
+#sourceWrap.lane-pair #sourceRaw{max-width:50%;margin:auto}}
+#stage.single{max-width:960px}
+#sourceWrap.source-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+#sourceWrap.source-compare #stage{max-width:100%;width:100%}
+#sourceRaw canvas{display:block;width:100%;height:auto}#sourceRaw b{color:#a9e5d8}
+#compareTools{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px 0 0}
+#compareTools label:not([hidden]){display:flex;align-items:center;gap:8px;color:#b5cdd2}
+#compareTools label[hidden]{display:none}
+#jointJump{color:#99efda;border-color:#4b8b82}
+#compareTools button{min-width:132px}#laneReference{max-width:55vw}
+#compareTools a{color:#a9dacf;text-underline-offset:4px;font-size:14px}
+#compareState{font-size:13px;color:#9cd9cb}
+#sourceWrap .labels{margin-top:12px}
+#sourceWrap.lane-pair #stage:after{content:"";position:absolute;pointer-events:none;top:0;bottom:0;left:50%;width:2px;background:#101518}
+#sourceWrap.lane-pair #photoLabel{color:#88e1cd;padding-left:10px}
+#sourceWrap.lane-pair #gsLabel{color:#ffda9e}
+#sourceWrap:not(.lane-pair):not(.source-compare) .labels:has(#gsLabel[hidden]){max-width:960px;margin-left:auto;margin-right:auto}
+@media(max-width:700px){#compareTools{gap:6px 8px}#compareTools label{font-size:13px}#sourceWrap .labels b{font-size:12px}}
+</style>
+<link rel="stylesheet" href="fixed_calibration/joint_fit/viewer_ui.css">
+<script src="fixed_calibration/joint_fit/boundary_model.js"></script>
+<script src="fixed_calibration/joint_fit/verge_alloc.js"></script>
+<script defer src="fixed_calibration/joint_fit/viewer_ui.js"></script>
+<script defer src="fixed_calibration/joint_fit/detection_review.js"></script>
+<main><h1>20초 후방 상공뷰</h1>
+<details id="extraView"><summary>보기 설정과 이전 비교</summary><div class="tools"><label><input id="currentRaw" type="checkbox"> 원거리 카메라 영상</label></div>
+<div id="currentStatus" style="color:#9be6d4;margin:0 0 10px"></div><p>HW4 · 20초 · 30 fps · 각 뷰 640 × 360</p>
+<div class="tools"><select id="mode" aria-label="비교 방식" disabled><option value="rightRoad">공동 학습 3DGS + 오른쪽 차선 정합</option><option value="laneFusion">기존 차선별 사진 보완</option><option value="laneRoad">공동 학습 3DGS + 근거리 차선 고정</option><option value="laneAB">두 화면 비교 · 선택한 기준 / 오른쪽 차선 정합</option><option value="surfaceRoad">3DGS + 높이·기울기 보정 사진 노면</option><option id="handoffOption" value="handoffAB" disabled>차량 카메라 전환 · 보정 전후</option><option value="localRoadAB">두 화면 비교 · 국소 노면 보정 전후</option><option value="sceneAB">두 화면 비교 · 3DGS / 사진 노면 합성</option><option value="smooth">공동 학습 3DGS + 사진 노면</option><option value="gs">공동 학습 3DGS · 사진 노면 끔</option></select>
+<select hidden id="scene" aria-label="가우시안 배경"><option value="combined">최종 · 나무 공동 학습 + 리피터 보정</option><option value="roadDepth">비교 · 나무 공동 학습 적용 전</option></select>
+<label><input type="checkbox" id="localRoad" checked> 국소 노면 높이 보정</label><span id="localRoadCount"></span><button id="localRoadJump" disabled>8.43초 · 노면 보정 비교</button>
+<label><input type="checkbox" id="vehicles"> 픽업·탑차 3D 배치</label>
+<label><input type="checkbox" id="jointRefined" disabled> 공동 3DGS 개선본</label><label><input type="checkbox" id="boundaryFit" disabled> 지면·지상 경계 공동 최적화</label><label><input type="checkbox" id="rangeVerge" disabled> 원거리 잔디 완화 · 실험</label><span role="status" id="jointNotice"></span>
+<label><input type="checkbox" id="showSky"> 관측된 하늘</label> <label id="frontBgControl"><input type="checkbox" id="frontBg"> 카메라 원본 배경</label>
+<label><input type="checkbox" id="egoShadow" checked> 자차 그림자</label>
+<label><input type="checkbox" id="simpleBodies"> 단순 3D 차체</label>
+<small id="photoStyle"></small>
+<button id="photoTruck" hidden type="button" title="현재 추적 방식을 유지하고 전방에서 차량 사진 확인">18.63초 · 탑차 사진 확인</button>
+<label id="registrationControl" title="서로 다른 시각에 관측한 같은 노란 도색을 사진 노면에서 정합합니다."><input type="checkbox" id="registration"> 차선 시간 정합</label> <label id="frontLockControl"><input type="checkbox" id="frontLock"> 전방 노면 고정</label> <label id="surfaceControl"><input type="checkbox" id="surfaceCheck"> 다중 시점 표면 검증</label> <label id="markOwnerControl"><input type="checkbox" id="markOwner"> 초반 교차로 도색</label>
+<label id="estimatorControl" hidden>차량 위치 추정 <select id="estimator"><option value="dynamics">자차 동역학 · 조향과 가속도</option><option value="motion">순차 운동 추정</option><option value="joint">다중 카메라 공동 추정</option><option value="weighted">기존 가중 평균</option></select> · 변경 시 0초로 이동</label>
+<output id="liveStats" hidden></output>
+<section id="egoReview" hidden aria-label="자차 운동과 차량 전후 비교">
+  <div id="egoValues">
+    <span>자차 속도 <b id="egoKph">–</b></span>
+    <span>핸들 <b id="egoSteer">–</b></span>
+    <span>요 레이트 <b id="egoTurn">–</b></span>
+    <span>종가속도 <b id="egoLong">–</b></span>
+    <span>횡가속도 <b id="egoLat">–</b></span>
+  </div>
+  <div id="egoExamples">
+    <strong>차량 전후 비교</strong>
+    <button type="button" data-vehicle="32" data-at="37">1.23초 · 픽업</button>
+    <button type="button" data-vehicle="76" data-at="75">2.50초 · 오연결</button>
+    <button type="button" data-vehicle="225" data-at="195">6.50초 · 검은 차</button>
+    <button type="button" data-vehicle="9" data-at="559">18.63초 · 탑차</button>
+    <button type="button" id="endMotionReview" hidden>비교 닫기</button>
+  </div>
+</section>
+  <details id="vehicleTrace" hidden>
+  <summary>차량별 궤적 확인</summary>
+  <div class="traceLine"><select id="traceId" aria-label="추정 차량 ID"></select><button type="button" id="tracePeak">최대 차이 보기</button></div>
+  <output id="traceReading"></output>
+  <div id="motionForecast" hidden>
+    <div><span>약 0.2초 전 예측</span><strong>검출 하단 중심과의 차이</strong></div>
+    <output id="forecastReading" aria-label="이전 순차 추정과 자차 동역학의 예측 결과"></output>
+    <div class="forecastArrows"><button type="button" id="forecastPrev" aria-label="이전 검증 시각">‹ 이전</button><button type="button" id="forecastNext" aria-label="다음 검증 시각">다음 ›</button></div>
+  </div>
+  <div class="traceLine"><span id="traceStart"></span><span id="traceLegend">순차와 전체 구간의 위치 차이 (m) · 주황색은 순차 예측</span><span id="traceEnd"></span></div>
+  <div id="traceZoom" hidden>
+      <canvas id="tracePair" width="1280" height="232" aria-label="기존 순차와 자차 동역학의 동일 영역 확대"></canvas>
+      <div id="tracePairNote"></div>
+    </div>
+    <div id="traceGraph"><canvas id="tracePlot"></canvas><i id="traceCursor" hidden></i></div>
+  <small>그래프를 누르면 해당 시각으로 이동합니다. 두 추정값의 차이이며 실제 위치 오차와 다를 수 있습니다.</small>
+</details>
+<div id="motionBox" hidden>
+  <select id="motionMode" aria-label="차량 궤적 추정 방식">
+    <option value="raw">기존 자동 추적</option>
+    <option value="causal">순차 추정 · 이전</option>
+      <option value="dynamics" selected>자차 동역학 · 조향과 가속도</option>
+    <option value="offline">전체 구간 추정 · 오프라인</option>
+    <option value="legacy">이전 뷰어 · 별도 연결 포함</option>
+  </select>
+  <span id="motionHint"></span>
+  <label><input type="checkbox" id="motionCompare"><span id="motionCompareText">기존 자동 추적과 비교</span></label>
+  <label title="같은 차의 위치가 잠깐 잡히지 않을 때만 표시합니다. 최대 0.21초"><input type="checkbox" id="motionPredict" checked>관측 사이 예측 표시</label>
+  <output id="motionStatus"></output>
+</div>
+<span id="calibrationVideo" hidden></span><span id="chaseVideo" hidden></span></div>
+<div class="tools"><button id="darkCar">14.13초 · 검은 차</button><button id="crossing">2.13초 · 교차로</button><label hidden><input type="checkbox" id="handoffOn"> 차량 전환 궤적 연결</label><button id="handoffJump" hidden>6초 · 차량 전환 비교</button><label>카메라 비교 시점 <select id="sourceCamera"><option value="chase">후방 상공</option><option value="front">전방</option><option value="left_pillar">왼쪽 필러</option><option value="right_pillar">오른쪽 필러</option></select></label>
+<button id="cameraGap">9.17초 · 원거리 빈 곳</button><span id="roadStatus"></span></div>
+</details>
+<video hidden muted playsinline preload="none" id="sourceVideo"></video>
+<div id="compareTools">
+<label><input id="fixedDiff" type="checkbox">노면 보정 전후 비교</label>
+<button id="combinedRoad" type="button" aria-haspopup="dialog" aria-controls="alignPanel">6카메라 통합 비교</button>
+<button id="manualRoad" type="button" aria-haspopup="dialog" aria-controls="alignPanel">카메라별 수동 정합</button>
+<button type="button" id="laneCompare" aria-controls="sourceWrap" aria-pressed="false">차선 전후 비교</button>
+<label>왼쪽 기준 <select id="laneReference" aria-label="왼쪽 비교 기준">
+<option value="laneFusion">기존 차선별 사진 보완</option>
+<option value="rightRoad">오른쪽 차선 정합 · 보도 보정 전</option>
+<option value="priorVerge">기존 보도·잔디 보정</option>
+<option value="heightBase">같은 사진 · 추가 높이 끔</option>
+<option value="jointBase">오른쪽 실선·연석 공동 보정 전</option>
+<option value="surfaceRoad">높이·기울기 보정</option>
+<option value="laneRoad">근거리 차선 고정</option>
+<option value="smooth">기존 전방 고정</option>
+</select></label>
+<button type="button" id="rightMarkJump">5.77초 · 오른쪽 비교</button>
+<button type="button" id="vergeJump">5.77초 · 잔디 전후</button>
+<label><input id="vergeOn" type="checkbox">오른쪽 보도·잔디 보정</label>
+<button type="button" id="heightJump">오른쪽 높이 전후</button>
+<button type="button" id="jointJump">실선·연석 전후</button>
+<label hidden><input id="jointOn" type="checkbox" checked>공동 보정 적용</label>
+<label hidden><input id="jointGs" type="checkbox">사진 노면 끄고 3DGS만</label>
+<label title="기존 오른쪽 사진만 재투영합니다. 보도는 이후 관측도 쓰는 오프라인 실험입니다."><input id="heightOn" type="checkbox">사진 높이 적용 · 오프라인</label>
+<span role="status" id="compareState"></span>
+</div>
+<div id="sourceWrap"><div id="sourceRaw" hidden><b>카메라 원본 · 가상 뷰와 동일 화각</b><canvas id="sourceCanvas" width="640" height="360"></canvas></div><div>
+<div class="labels"><b id="gsLabel">전체 3DGS</b><b id="photoLabel">전체 3DGS + 사진 노면</b><b id="hybridLabel" hidden>가우시안 + 관측된 사진 노면</b></div>
+<div id="stage"><canvas id="view" width="1280" height="360" aria-label="마우스로 회전하는 노면 비교"></canvas><canvas id="ego" width="1280" height="360"></canvas></div>
+</div></div><div class="tools"><button id="play">재생</button><button id="seam">2.63초</button><button id="seven">7초</button><button id="seventeen">17초</button>
+<button id="home">후방 시점 복귀</button><button id="surfaceEnd">19.97초 · 마지막 장면</button><button id="nine">9초 자차 중심</button><button id="reverse">자차 중심 180° 회전</button>
+<input id="time" aria-label="주행 시점" type="range" min="0" max="599" value="78"><output id="stamp">2.61초</output></div>
+<div class="tools"><span id="state">장면 읽는 중…</span></div><pre id="stats"></pre>
+<small>자차 모델 · <a href="https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0">2024 Tesla Model 3, RBLXSupercars</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · DashSplat 모델에 도장과 바퀴 애니메이션 적용</small></main>
+<script src="near_lane.js?v=height-1"></script><script src="observed_road.js?v=lane-evidence-1"></script><script src="local_road_layer.js"></script><script src="fixed_calibration/joint_fit/source_rig.js"></script><script src="spatial_sort.js"></script>
+<script src="vehicle_layer.js"></script>
+<script src="fixed_calibration/joint_fit/stable_vehicle_data.js"></script>
+<script src="fixed_calibration/joint_fit/near_vehicle_data.js"></script>
+<script src="fixed_calibration/joint_fit/stable_view.js"></script>
+<script src="fixed_calibration/joint_fit/motion_view.js"></script>
+<script src="sky_layer.js"></script>
+<script src="front_background_layer.js"></script>
+<script src="camera_backdrop_layer.js"></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), view=el("view"), ego=el("ego"), overlay=ego.getContext("2d");
+const gl=view.getContext("webgl2",{antialias:false,alpha:false,stencil:true,powerPreference:"high-performance"});
+let roadMaps=window.roadMaps=[],roadTiles=window.roadTiles=[];
+const scripts=new Map(),cache=new Map(), texcoords=new Float32Array([0,0,1,0,0,1,1,1]);
+const query=new URL(location.href).searchParams;
+for(const [k,v] of Object.entries({camera:"chase",paint:"matched",layer:"smooth",sky:"1",gsTiming:"road-continuous"}))if(!query.has(k))query.set(k,v);
+query.set("scene","combined");query.set("calibration","fixed");
+query.set("surfaces","base");
+const chaseHome=query.get("camera")==="chase";
+const fixedChase=query.get("camera")==="locked-review";
+const W=640,H=360;let F=chaseHome?(H/2)/Math.tan(25*Math.PI/180):737*H/648;
+// Keep legacy diagnostic poses in the original 18 Hz clock; slider and playback use 30 Hz.
+const sourceHz=18,playHz=30,playFrames=600;
+const playbackIndex=i=>Math.min(playFrames-1,Math.round(i*playHz/sourceHz));
+const playbackTime=i=>i*sourceHz/playHz;
+function onPlaybackGrid(i){return Math.abs(playbackTime(playbackIndex(i))-i)<1e-6}
+function poseAt(i){return onPlaybackGrid(i)?drivePlayback.poses[playbackIndex(i)]:route[Math.floor(i)]}
+const laneSupport=[];
+const transitionLanes=[];
+const pillarOverlay=null;
+let route,firstViewReady=false,playRequested=false,playRequest=0;
+let az,tilt,dist,panX,panY,frame=47,mode="sceneAB",gs,photo,gsVAO,photoVAO,indices,worker,sorted;
+let tiles=[],previousTiles=new Map(),emptyTile,activeKey=-1,sceneReady=false,drawing=false,dirty=false,testing=false,playing=false,playStart,drag;
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+let aimZ;
+function reset(){az=Math.atan2(.66,-14.5);tilt=Math.atan2(3.23,Math.hypot(.66,14.5));dist=Math.hypot(.66,14.5,3.23);panX=0;panY=0;aimZ=.54}
+function viewerHome(){
+ el("sourceCamera").value="chase";
+ reset();
+ if(chaseHome){
+  // DashSplat uses a rear-axle origin. Our ego mesh is already centred.
+  const elevation=16.9*Math.PI/180, radius=16.2;
+  az=Math.PI;tilt=11.6*Math.PI/180;
+  const behind=radius*Math.cos(elevation);
+  dist=behind/Math.cos(tilt);
+  panX=-.42;panY=-6.8;
+  aimZ=.8+radius*Math.sin(elevation)-behind*Math.tan(tilt);
+  return;
+ }
+ if(liveVehicles||recordedVehicles){dist*=1.65;tilt=.52;panY=-4;panX=-.42;}
+}
+// Rotate the eye and its look-at point together about the vehicle body.
+// The saved chase camera looks ahead of the vehicle; that point is not the pivot.
+function orbitBasis(yaw,pitch){
+ const s=Math.sin(yaw),c=Math.cos(yaw),h=Math.cos(pitch),v=Math.sin(pitch);
+ return [[c,-s,0],[s*h,c*h,v],[-s*v,-c*v,h]];
+}
+function orbitTo(yaw,pitch=tilt,radius=dist){
+ const offset=[panX+.42,6.8+panY,aimZ-.54];
+ const components=orbitBasis(az,tilt).map(axis=>dot(axis,offset)*radius/dist);
+ const axes=orbitBasis(yaw,pitch);
+ const rotated=[0,1,2].map(i=>components.reduce((sum,k,j)=>sum+k*axes[j][i],0));
+ panX=rotated[0]-.42;panY=rotated[1]-6.8;aimZ=.54+rotated[2];
+ az=yaw;tilt=pitch;dist=radius;
+}
+viewerHome();
+const verifiedPaint=query.get("paint")==="verified";
+const surfacePaint=query.get("paint")==="surface";
+const matchedPaint=query.get("paint")==="matched";
+const comparisonStrip=query.get("paint")==="strip";
+const frontPaint=surfacePaint||matchedPaint||comparisonStrip||query.get("paint")==="front";
+const frontFolder=surfacePaint?"front_surface":"front_road";
+const stablePaint=(frontPaint&&!matchedPaint&&!comparisonStrip)||query.get("paint")==="stable";
+const adaptivePaintEnabled=stablePaint||query.get("paint")==="adaptive";
+const autoPaintEnabled=adaptivePaintEnabled||query.get("paint")==="auto";
+if(fixedChase){
+ el("reverse").hidden=true;
+ el("home").parentElement.querySelector("span").textContent="자차 기준 고정 후방 시점";
+}
+el("showSky").checked=query.get("sky")==="1";
+el("showSky").onchange=()=>update();
+el("egoShadow").onchange=()=>update();
+el('simpleBodies').checked=query.get('bodies')==='simple';
+el('simpleBodies').onchange=()=>update();
+const archivedScenes={original:"하늘 분리 전",sky:"잎 깊이 보정 전",guarded:"리피터 보정 전",joint:"나무 공동 학습 단독"};
+const requestedScene=query.get("scene");
+const sceneVariant=requestedScene==="roadDepth"||Object.hasOwn(archivedScenes,requestedScene)?requestedScene:"combined";
+if(Object.hasOwn(archivedScenes,sceneVariant))el("scene").add(new Option("보관 · "+archivedScenes[sceneVariant],sceneVariant));
+const fixedRig=sceneVariant==="combined" && query.get("calibration")!=="previous";
+let registeredRoad=fixedRig && (query.get("roadRegistration")==="temporal" ||
+  (!query.has("roadRegistration") && matchedPaint && !query.has("pair")));
+el("registrationControl").hidden=!fixedRig;
+if(registeredRoad && matchedPaint){
+ const comparisonLink=document.createElement("a");
+ comparisonLink.href="fixed_calibration/repeater_seam/comparison_20s.mp4";
+ comparisonLink.textContent="리피터 보정 전후 영상";
+ el("calibrationVideo").after(comparisonLink);
+}
+const allowFrontBg=fixedRig && matchedPaint;
+let frontLock=registeredRoad && matchedPaint && query.get("frontLock")!=="0";
+const checkSurfaces=frontLock && query.get("surfaces")==="checked";
+el("frontLockControl").hidden=!registeredRoad || !matchedPaint;
+el("frontLock").checked=frontLock;
+el("surfaceControl").hidden=true;el("surfaceCheck").checked=checkSurfaces;
+const frontMode=query.get("frontBg");
+el("frontBgControl").hidden=!allowFrontBg;
+el("frontBg").checked=allowFrontBg && !query.has("pair") && (frontMode==="1" || frontMode==="depth");
+if(el("frontBg").checked && !query.has("sky"))el("showSky").checked=true;
+const frontVideo=el("chaseVideo");
+function setFrontVideo(){
+ if(!frontVideo)return;
+ frontVideo.textContent=el("frontBg").checked?"파노라마와 하늘을 합성한 최종 영상":"배경 합성 전 기준 영상";
+ frontVideo.href="fixed_calibration/"+(el("frontBg").checked?"panorama_road/pano_sky_final_20s.mp4":"chase-no-backdrop.mp4");
+}
+setFrontVideo();
+el("frontBg").onchange=()=>{setFrontVideo();update()};
+el("registration").checked=registeredRoad;
+el("markOwnerControl").hidden=!registeredRoad;
+el("markOwner").checked=registeredRoad && query.get("markOwner")!=="0";
+
+document.body.dataset.calibration=fixedRig?"fixed":"previous";
+const useRepeater=!fixedRig && ["roadDepth","combined"].includes(sceneVariant);
+const useJoint=!fixedRig && ["joint","combined"].includes(sceneVariant);
+const usePalm=useRepeater||useJoint||sceneVariant==="guarded";
+el("scene").value=sceneVariant;
+if(recordedVehicles){
+ mode="smooth";el("mode").value=mode;frame=(chaseHome||fixedChase)?126:playbackTime(37);
+ el("time").value=playbackIndex(frame);el("stamp").textContent=(frame/sourceHz).toFixed(2)+"초";
+}
+if(query.has("pose")){
+ const saved=query.get("pose").split(",").map(Number);
+ if([6,7].includes(saved.length) && saved.every(Number.isFinite) && (Number.isInteger(saved[0])||onPlaybackGrid(saved[0])) && saved[0]>=0 && saved[0]<=playbackTime(playFrames-1) && saved[3]>=1.3 && saved[3]<=100){
+  [frame,az,tilt,dist,panX,panY]=saved;
+  aimZ=saved[6]??.54;
+  if(fixedChase)viewerHome();
+  el("time").value=playbackIndex(frame);el("stamp").textContent=(frame/sourceHz).toFixed(2)+"초";
+ }
+}
+if(["sceneAB","smooth","gs"].includes(query.get("layer"))){mode=query.get("layer");el("mode").value=mode}
+
+const requestedLayer=new URLSearchParams(location.search).get('layer')||'rightRoad';
+if(['surfaceRoad','laneRoad','laneAB','laneFusion','rightRoad'].includes(requestedLayer)){
+  mode='smooth';el('mode').value=requestedLayer;
+}
+const useLaneRoad=()=>['laneRoad','laneAB','laneFusion','rightRoad'].includes(el('mode').value);
+const useFusion=()=>['laneFusion','laneAB','rightRoad'].includes(el('mode').value);
+const rightPhoto=()=>['rightRoad','laneAB'].includes(el('mode').value);
+const comparisonRef=()=>el('laneReference').value;
+const fixedPhotos=m=>m==='smooth'&&['rightRoad','smooth'].includes(el('mode').value);
+const compareFixed=m=>fixedPhotos(m)&&el('fixedDiff').checked;
+if(requestedLayer==='rightRoad'){
+  el('laneReference').value='jointBase';el('jointOn').checked=true;el('jointGs').checked=false;
+  el('vergeOn').checked=true;el('heightOn').checked=true;
+}
+el('fixedDiff').onchange=()=>{stop();update()};
+const comparisonState=()=>[el('sourceCamera').value,el('mode').value,el('fixedDiff').checked,comparisonRef(),el('vergeOn').checked,el('heightOn').checked,el('jointGs').checked,el('jointOn').checked].join('|');
+const jointCompare=()=>rightPhoto()&&comparisonRef()==='jointBase';
+let jointRoadLoader,drawJointRoad;
+if(useLaneRoad() && !query.has('pose')){
+  frame=playbackTime(79);el('time').value=79;
+  el('stamp').textContent=(frame/sourceHz).toFixed(2)+'초';
+}
+const lanePair=m=>m==='smooth'&&el('mode').value==='laneAB';
+const laneAtlases=[{},{}];
+let vergeLoader,drawVerge;
+async function prepareNearLane(){
+  const final=fixedPhotos(mode),compare=compareFixed(mode),right=rightPhoto();
+  const useHeight=right&&el('heightOn').checked;
+  async function load(approved){
+    const lane=laneAtlases[+approved];
+    lane.near??=loadNearLane(false,false,approved);
+    if(right)lane.right??=loadNearLane(true,false,approved);
+    lane.drawNear=await lane.near;
+    if(right)lane.drawRight=await lane.right;
+    if(useHeight)await lane.drawRight.prepareHeight();
+  }
+  await Promise.all([final?load(true):null,!final||compare?load(false):null]);
+  // The raised verge and jointly fitted curb are in physical world coordinates.
+  // A road-paint correction is never applied to these non-planar surfaces.
+  if(jointCompare())drawJointRoad=await (jointRoadLoader??=loadJointRoad());
+  if(right&&(el('vergeOn').checked||(lanePair(mode)&&comparisonRef()==='priorVerge'))){
+    if(!vergeLoader)vergeLoader=loadNearLane(false,true);
+    drawVerge=await vergeLoader;
+    if(useHeight&&el('vergeOn').checked)await drawVerge.prepareHeight();
+  }
+}
+const usesObservedSurface=()=>el('mode').value==='surfaceRoad';
+let observedSurfacePromise,observedSurface;
+async function prepareObservedSurface(k){
+ if(!observedSurfacePromise)observedSurfacePromise=createObservedRoad();
+ observedSurface=await observedSurfacePromise;
+ await observedSurface.prepare(k,useFusion());
+}
+// The three road atlases use identical global names. Keep the JS maps per variant,
+// drain in-flight page loads before swapping them, and release stale GL textures.
+const roadSets=new Map();
+const roadKey=()=>registeredRoad?(frontLock?'priority':'tracked'):'baseline';
+let warming=Promise.resolve();
+function storeRoad(){
+  roadSets.set(roadKey(),{maps:roadMaps,tiles:roadTiles,delta:window.worldRoadDelta,patches:worldPatches});
+}
+async function switchRoad(){
+ const reg=el('registration').checked,lock=reg&&el('frontLock').checked;
+ if(registeredRoad===reg&&frontLock===lock)return;
+ const last=roadKey(),wasReg=registeredRoad,wasLock=frontLock;
+ el('state').textContent='노면을 불러오는 중…';
+ upcoming=null;await warming;
+ storeRoad();
+ registeredRoad=reg;frontLock=lock;
+ const newKey=roadKey();
+ function activate(v){
+    window.roadMaps=roadMaps=v.maps;window.roadTiles=roadTiles=v.tiles;
+    window.worldRoadDelta=v.delta;worldPatches=v.patches;
+ }
+ try{
+    if(roadSets.has(newKey))activate(roadSets.get(newKey));
+    else{
+      window.roadMaps=roadMaps=[];window.roadTiles=roadTiles=[];
+      await script('world_road_delta.js');
+      await initWorldRoad();storeRoad();
+    }
+ }catch(err){
+    registeredRoad=wasReg;frontLock=wasLock;activate(roadSets.get(last));
+    el('registration').checked=wasReg;el('frontLock').checked=wasLock;throw err;
+ }
+ for(const t of cache.values())gl.deleteTexture(t.tex);
+ cache.clear();previousTiles.clear();tiles=[];activeKey=-1;
+}
+let localRoadLayer,localRoadError=false;
+async function loadLocalRoad(){
+ try{
+   localRoadLayer=await setupLocalRoad();
+   el('localRoadJump').disabled=false;
+ }catch(error){
+   localRoadError=true;el('localRoad').checked=false;
+   el('mode').querySelector('option[value="localRoadAB"]').disabled=true;
+   console.error('국소 노면 자료를 열 수 없습니다.',error);
+ }
+}
+const isLocalPair=m=>m==='smooth' && el('mode').value==='localRoadAB';
+el('localRoad').onchange=()=>update();
+el('localRoadJump').onclick=()=>{
+ if(locked()||!localRoadLayer)return;
+ stop();viewerHome();mode='smooth';el('mode').value='localRoadAB';at(playbackTime(253));
+};
+function syncControls(){
+  el('jointOn').parentElement.hidden=el('jointGs').parentElement.hidden=!jointCompare();
+  el('heightOn').disabled=jointCompare();
+  const pair=lanePair(mode);
+  el('laneCompare').textContent=pair?'한 화면으로':'차선 전후 비교';
+  el('laneCompare').setAttribute('aria-pressed',String(pair));
+  el('sourceWrap').classList.toggle('lane-pair',pair);
+  el('compareState').textContent=pair?(firstViewReady?'같은 시각 · 같은 카메라':'비교 화면 불러오는 중…'):'';
+  if(!pair && ['laneFusion','surfaceRoad','laneRoad','smooth'].includes(el('mode').value))el('laneReference').value=el('mode').value;
+  el('localRoad').parentElement.hidden=useLaneRoad()||usesObservedSurface();
+  el('localRoadJump').hidden=useLaneRoad()||usesObservedSurface();
+ const available=!useLaneRoad()&&!usesObservedSurface() && mode==='smooth'||mode==='sceneAB';
+ el('localRoad').disabled=localRoadError||!available||isLocalPair(mode);
+ const count=localRoadLayer?.count(playbackIndex(frame))||0;
+ el('localRoadCount').textContent=localRoadError?'국소 노면 자료를 열 수 없습니다.':
+     available && (isLocalPair(mode)||el('localRoad').checked)?'유효 관측 '+count+'곳':'';
+
+ if(useLaneRoad()){
+    el('registration').checked=true;el('frontLock').checked=true;
+  }
+  const photo=!usesObservedSurface() && mode!=='gs',reg=el('registration').checked;
+ el('registration').disabled=useLaneRoad()||!photo;
+ el('frontLock').disabled=useLaneRoad()||!photo||!reg;
+ el('markOwner').disabled=!photo||!reg;
+ el('frontBg').disabled=!photo;
+ el('currentRaw').disabled=mode!=='smooth' && mode!=='sceneAB';
+ el('frontLockControl').hidden=el('markOwnerControl').hidden=false;
+ const note=!photo?'3DGS만 보는 중이라 사진 노면 설정은 잠시 꺼져 있어요.':!reg?'기본 노면 사용 중 · 전방 노면 고정과 연결 도색은 차선 시간 정합을 켜면 사용할 수 있어요.':
+    (el('frontLock').checked?'전방 우선 노면':'시간 정합 노면')+' · 연결 도색은 초반 교차로 한 곳에만 적용돼요.';
+ el('roadStatus').textContent=rightPhoto()?'오른쪽 필러에서 도로로 두 번 이상 확인한 사진을 사용합니다. 점선은 끝점과 방향이 맞을 때 전방 기록도 참고합니다.':useFusion()?'노면에 관측된 흰 도색과 바깥 노란선 주변에만 높이·기울기 사진을 적용합니다. 근거리에서 확정한 사진이 우선합니다.':useLaneRoad()?'가까이서 두 번 이상 본 노면을 고정합니다. 나머지는 기존 전방 우선 사진을 유지합니다.':usesObservedSurface()?'':note;
+}
+for(const id of ['registration','frontLock','markOwner']){
+  el(id).onchange=()=>{syncControls();update()};
+}
+el('crossing').onclick=()=>{if(!locked()){stop();viewerHome();mode='smooth';el('mode').value=mode;at(playbackTime(64))}};
+el('darkCar').onclick=()=>{if(!locked()){stop();viewerHome();mode='smooth';el('mode').value=mode;el('vehicles').checked=true;at(playbackTime(424))}};
+el('cameraGap').onclick=()=>{if(!locked()){stop();viewerHome();at(playbackTime(275))}};
+
+function world(x,y,z,index=frame){const [ox,oy,yaw]=poseAt(index),c=Math.cos(yaw),s=Math.sin(yaw);return [ox+c*x+s*y,oy-s*x+c*y,z]}
+const sourceCamera=el('sourceCamera'), sourceVideo=el('sourceVideo'), sourceCanvas=el('sourceCanvas');
+const chaseFocal=F;
+const sourceContext=sourceCanvas.getContext('2d');
+const sourceNames=['front','left_pillar','right_pillar'];
+const hasSourceCamera=()=>sourceNames.includes(sourceCamera.value);
+function sourcePose(index){
+ const model=window.sourceRig[sourceCamera.value];
+ const [x,y,yaw]=(drivePlayback.sourcePoses || drivePlayback.poses)[playbackIndex(index)];
+ const co=Math.cos(yaw),si=Math.sin(yaw);
+ const rotate=([x,y,z])=>[co*x+si*y,-si*x+co*y,z];
+ const eye=rotate(model.eye);
+ eye[0]+=x; eye[1]+=y;
+ const [r,u,f]=[model.r,model.u,model.f].map(rotate);
+ return {eye,r,u,f,axes:[r[0],u[0],f[0],r[1],u[1],f[1],r[2],u[2],f[2]]};
+}
+function waitForVideo(event){
+ return new Promise((resolve,reject)=>{
+   const cleanup=()=>{sourceVideo.removeEventListener(event,ok);sourceVideo.removeEventListener('error',fail)};
+   const ok=()=>{cleanup();resolve()};
+   const fail=()=>{cleanup();reject(Error('카메라 원본 영상을 읽을 수 없습니다.'))};
+   sourceVideo.addEventListener(event,ok);sourceVideo.addEventListener('error',fail);
+ });
+}
+async function prepareSource(index){
+ if(!hasSourceCamera())return;
+ if(sourceVideo.readyState<2){
+   const ready=waitForVideo('loadeddata');
+   if(!sourceVideo.getAttribute('src')){
+     sourceVideo.preload='auto';
+     sourceVideo.src='fixed_calibration/joint_fit/source_views.mp4';
+   }
+   await ready;
+ }
+ const k=playbackIndex(index),t=(k+.25)/30;
+ if(Math.abs(sourceVideo.currentTime-t)>1e-5){
+   const ready=waitForVideo('seeked');sourceVideo.currentTime=t;await ready;
+ }
+}
+function displaySource(index){
+ const visible=hasSourceCamera();
+ el('sourceWrap').classList.toggle('source-compare',visible);
+ el('sourceRaw').hidden=!visible;
+ if(!visible)return;
+ const i=sourceNames.indexOf(sourceCamera.value);
+ sourceContext.drawImage(sourceVideo,i*W,0,W,H,0,0,W,H);
+ sourceCanvas.dataset.frame=String(playbackIndex(index));
+}
+sourceCamera.onchange=()=>{
+ if(locked())return;
+ stop();update();
+};
+
+function camera(index=frame){
+ if(hasSourceCamera())return sourcePose(index);
+ const aim=world(panX,6.8+panY,aimZ,index),h=dist*Math.cos(tilt);
+ const eye=world(panX+h*Math.sin(az),6.8+panY+h*Math.cos(az),aimZ+dist*Math.sin(tilt),index);
+ const delta=aim.map((a,i)=>a-eye[i]),f=delta.map(v=>v/Math.hypot(...delta)),right=cross(f,[0,0,1]),r=right.map(v=>v/Math.hypot(...right)),u=cross(r,f);
+ return {eye,f,r,u,axes:[r[0],u[0],f[0],r[1],u[1],f[1],r[2],u[2],f[2]]}
+}
+function program(v,f){
+ const p=gl.createProgram();
+ for(const [type,source] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){
+  const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s)}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+ return Object.fromEntries([["program",p],...["eye","axes","resolution","focal","corner","span","regionCount","regions[0]","missing[0]","pillarSheet","stampOrigin","stampTile","stampStep","oldSheet","phase","lineCount","lines[0]","newStart","newOpacity","vergeOrigin"].map(k=>[k,gl.getUniformLocation(p,k)])]);
+}
+function script(name){
+ if(name==="full_scene_no_sky.js")name="fixed_calibration/joint_fit/scene.js";
+ else if(registeredRoad && /^(?:world_road_delta|(?:map|tiles)_\d+)\.js$/.test(name))name=checkSurfaces?"fixed_calibration/surface_checked/"+name:(frontLock?"fixed_calibration/front_priority/":"fixed_calibration/tracked_road/")+name;
+ else if(fixedRig && /^(?:full_scene_no_sky|world_road_delta|playback_30|(?:map|tiles)_\d+)\.js$/.test(name))name="fixed_calibration/"+name;
+ if(!scripts.has(name))scripts.set(name,new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.onload=resolve;tag.onerror=()=>reject(Error(name+" 읽기 실패"));tag.src=name;document.head.append(tag)}));
+ return scripts.get(name);
+}
+const suffix=k=>String(k).padStart(2,"0")+".js";
+// Each panel has independent tile versions, exposure deltas and seek state.
+const priorAtlas={
+ path:'',cache,
+ get maps(){return roadMaps},get pages(){return roadTiles},
+ get delta(){return window.worldRoadDelta},get patches(){return worldPatches},
+ set patches(x){worldPatches=x},get activeKey(){return activeKey},set activeKey(x){activeKey=x},
+ get previousTiles(){return previousTiles},set previousTiles(x){previousTiles=x},
+ get tiles(){return tiles},set tiles(x){tiles=x},
+ get upcoming(){return upcoming},set upcoming(x){upcoming=x},
+ set warming(x){warming=x}
+};
+async function tileSources(key,bank){
+ await script(bank.path+"map_"+suffix(key));const m=bank.maps[key],entries=Object.entries(m.tiles);
+ await Promise.all([...new Set(Object.values(m.tiles))].map(k=>script(bank.path+"tiles_"+suffix(k))));
+ return entries;
+}
+async function decodeTile(name,version,bank){
+ const im=new Image();im.src="data:image/png;base64,"+bank.pages[version][name];await im.decode();return im;
+}
+async function inBatches(entries,work){
+ let index=0;
+ async function consume(){while(index<entries.length)await work(...entries[index++]);}
+ await Promise.all(Array.from({length:Math.min(6,entries.length)},consume));
+}
+let upcoming;
+function warmNext(key,bank=priorAtlas){
+ const {cache}=bank;
+ if(key>=bank.delta.frames.length||bank.upcoming?.key===key)return;
+ const batch={key,images:new Map()};bank.upcoming=batch;
+ bank.warming=tileSources(key,bank).then(entries=>inBatches(entries,async(name,version)=>{
+  const id=name+"/"+version;
+  if(bank.upcoming!==batch||cache.has(id))return;
+  const promise=decodeTile(name,version,bank);batch.images.set(id,promise);
+  try{await promise}catch{batch.images.delete(id)}
+ })).catch(()=>{}); // Normal loading retries a failed prefetch at the actual seek.
+}
+async function tileSnapshot(key,bank){
+ const {cache,upcoming}=bank;
+ const entries=await tileSources(key,bank),m=bank.maps[key];
+ await inBatches(entries,async(name,version)=>{
+  const id=name+"/"+version;
+  if(!cache.has(id)){
+   const pending=upcoming?.key===key && upcoming.images.get(id);
+   const im=await (pending?pending.catch(()=>decodeTile(name,version,bank)):decodeTile(name,version,bank));
+   const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+   for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+   for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+   const [x,y]=name.split(",").map(Number),span=m.cell*m.tile;
+   cache.set(id,{name,tex,span,x:m.origin[0]+x*span-m.cell/2,y:m.origin[1]+y*span-m.cell/2});
+  }
+ });
+ return new Map(entries.map(([name,version])=>[name,cache.get(name+"/"+version)]));
+}
+async function loadTiles(key,bank=priorAtlas){
+ const {cache,activeKey}=bank;
+ if(activeKey===key)return;
+ // Both maps describe cumulative observations. Resolve them by frame even on seeks and loops.
+ const old=key>0?await tileSnapshot(key-1,bank):new Map();
+ const current=await tileSnapshot(key,bank);
+ const keep=new Set([...old.values(),...current.values()]);
+ for(const [id,tile] of cache)if(!keep.has(tile)){gl.deleteTexture(tile.tex);cache.delete(id)}
+ bank.previousTiles=old;bank.tiles=[...current.values()];bank.activeKey=key;
+ if(playing)warmNext(key+1,bank);
+}
+let firstKeep=1,repeatKeep=1;
+let worldPatches;
+async function initWorldRoad(bank=priorAtlas){
+ const {patches,packed}=bank.delta;
+ const zip=Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
+ const raw=new Uint16Array(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+ delete bank.delta.packed;
+ gl.activeTexture(gl.TEXTURE4);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+ bank.patches=patches.map(([x,y,w,h,offset])=>{
+  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB16F,w,h,0,gl.RGB,gl.HALF_FLOAT,raw.subarray(offset,offset+w*h*3));
+  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  return {tex,rect:[x,y,1/w,1/h]};
+ });
+ gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);gl.activeTexture(gl.TEXTURE0);
+}
+function bindRoadPatch(key,name,unit,uniform,bank){
+ const id=bank.delta.frames[key]?.[name],patch=bank.patches[id];
+ gl.activeTexture(unit);gl.bindTexture(gl.TEXTURE_2D,patch?.tex||emptyTile);
+ gl.uniform4fv(uniform,patch?.rect||[0,0,0,0]);
+}
+function uniforms(p,c,index){gl.useProgram(p.program);gl.uniform3fv(p.eye,c.eye);gl.uniformMatrix3fv(p.axes,false,c.axes);gl.uniform2f(p.resolution,W,H);gl.uniform1f(p.focal,F);
+ if(p.vergeOrigin){
+   const anchor=hasSourceCamera()?(drivePlayback.sourcePoses||drivePlayback.poses)[playbackIndex(index)]:poseAt(index);
+   gl.uniform3f(p.vergeOrigin,anchor[0],anchor[1],rangeVerge.checked && boundaryModel.active && rangeReady ? 1 : 0);
+ }
+ if(p.keep){
+  gl.uniform2f(p.keep,repeatKeep,firstKeep);
+  const keyStart=Math.floor(index/9)*9;
+  const t=keyStart===0?1:Math.min(1,(index-keyStart)/(sourceHz*.25));
+  gl.uniform1i(p.newStart,keyStart===0?0:route[keyStart-1][3]);
+  gl.uniform1f(p.newOpacity,t*t*(3-2*t));
+ }}
+let drawCount=0,drawContinuousSplats;
+let previewDraw=false;
+function sort(c,reference=false,preview=Boolean(drag)||playing){
+ // The vertex shader caps point diameters at 110 screen pixels.
+ return new Promise(resolve=>{sorted=resolve;worker.postMessage({n:route[Math.floor(frame)][3],dir:c.f,offset:dot(c.f,c.eye),
+  eye:c.eye,right:c.r,up:c.u,horizontal:(W/2+56)/F,vertical:(H/2+56)/F,reference,preview});
+  previewDraw=preview&&!reference});
+}
+function layout(m){
+ const pair=Boolean(motionPanel.modes(m))||compareFixed(m)||lanePair(m)||m==="sceneAB"||isHandoffPair(m)||isLocalPair(m),w=pair?W*2:W;
+ if(view.width!==w){view.width=ego.width=w}
+ el("stage").classList.toggle("single",!pair);
+ el('handoffOn').disabled=isHandoffPair(m);
+ if(motionPanel.label(m))return;
+ if(compareFixed(m)){
+   el('gsLabel').textContent='기존 사진 노면';
+   el('photoLabel').textContent='새 캘리로 쌓은 사진 노면';
+   el('gsLabel').hidden=el('photoLabel').hidden=false;
+   return;
+ }
+ if(fixedPhotos(m)){
+   el('gsLabel').hidden=true;el('photoLabel').hidden=false;
+   el('photoLabel').textContent=rightPhoto()?'공동 학습 3DGS + 오른쪽 차선 정합':'공동 학습 3DGS + 사진 노면';
+   return;
+ }
+ if(lanePair(m)){
+   el('gsLabel').textContent=el('laneReference').selectedOptions[0].textContent;
+   const vergeRef=['priorVerge','rightRoad'].includes(comparisonRef());
+   el('photoLabel').textContent=el('vergeOn').checked?'보도·잔디 중복 경계 완화':vergeRef?'오른쪽 보도·잔디 보정 끔':'오른쪽 점선·실선 정합 후';
+   if(el('heightOn').checked)el('photoLabel').textContent='같은 사진 · 오른쪽 높이 적용 (오프라인)';
+   else if(comparisonRef()==='heightBase')el('photoLabel').textContent='같은 사진 · 추가 높이 끔';
+   if(jointCompare()){
+     const base=el('jointGs').checked?'3DGS':'3DGS + 사진 노면';
+     el('gsLabel').textContent=base+' · 기존';
+     el('photoLabel').textContent=base+(el('jointOn').checked?(el('jointGs').checked?' · 실선 중심 보정':' · 실선·연석 공동 보정')+' (오프라인)':' · 보정 끔');
+   }
+   el('gsLabel').hidden=el('photoLabel').hidden=false;return;
+ }
+ if(isLocalPair(m)){
+   el('gsLabel').textContent='기존 3DGS + 사진 노면';
+   el('photoLabel').textContent='같은 장면 + 국소 노면 높이 보정';
+   el('gsLabel').hidden=el('photoLabel').hidden=false;return;
+ }
+ if(isHandoffPair(m)){
+   el('gsLabel').textContent='이전 · 관측된 차량';
+   el('photoLabel').textContent='보정 후 · 전환 궤적 연결';
+   el('gsLabel').hidden=el('photoLabel').hidden=false;return;
+ }
+ el("gsLabel").textContent="공동 학습 3DGS";el("gsLabel").hidden=m==="smooth";
+ if(jointCompare()){
+   const only=el('jointGs').checked;
+   el('photoLabel').textContent=(only?'3DGS':'3DGS + 사진 노면')+(el('jointOn').checked?(only?' · 실선 중심 보정':' · 실선·연석 공동 보정')+' (오프라인)':' · 보정 끔');
+   el('photoLabel').hidden=false;return;
+ }
+ if(rightPhoto()&&el('heightOn').checked){
+   el('photoLabel').textContent='공동 학습 3DGS + 사진 높이 · 오프라인';el('photoLabel').hidden=false;return;
+ }
+ if(rightPhoto()&&el('vergeOn').checked){
+   el('photoLabel').textContent='공동 학습 3DGS + 오른쪽 차선·보도·잔디 보정';
+   el('photoLabel').hidden=false;
+   return;
+ }
+ el("photoLabel").textContent=rightPhoto()?"공동 학습 3DGS + 오른쪽 점선·실선 정합":useFusion()?"공동 학습 3DGS + 차선별 사진 보완":useLaneRoad()?"공동 학습 3DGS + 근거리 차선 고정":usesObservedSurface()?"전체 3DGS + 높이·기울기 보정 사진 노면":"공동 학습 3DGS + 사진 노면";el("photoLabel").hidden=m==="gs";
+}
+function possiblyVisible(t,c){
+ const half=t.span*.5,radius=half*Math.SQRT2;
+ const p=[t.x+half-c.eye[0],t.y+half-c.eye[1],-c.eye[2]],z=dot(p,c.f);
+ return z+radius>.4 && Math.abs(dot(p,c.r))<(z+radius)*W/(2*F)+radius && Math.abs(dot(p,c.u))<(z+radius)*H/(2*F)+radius;
+}
+let drawOwnedMark,drawApprovedMark,drawLaneBoundary;
+let maskPass,maskBuffer,maskTexture,sceneVertex,compositePass,compositeBuffer;
+function initMask(){
+ // The recorded composite uses the opacity of scene splats above 16 cm.
+ const maskVertex=sceneVertex.replace("if(p.z<0.4)","if(pos.z<=0.16 || p.z<0.4)");
+ maskPass=program(maskVertex,frag);
+ maskPass.preview=gl.getUniformLocation(maskPass.program,"preview");
+ maskPass.keep=gl.getUniformLocation(maskPass.program,"keep");
+ maskTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,maskTexture);
+ gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,W,H);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ maskBuffer=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,maskBuffer);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,maskTexture,0);
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("전경 마스크 버퍼를 만들 수 없습니다.");
+ // Both panels use one camera. Accumulate scene color and above-road coverage
+ // together, then copy the shared base before applying the photo-road layer.
+ const dualVertex=sceneVertex.replace("out vec4 col;","uniform float rasterScale;flat out float elevated;out vec4 col;")
+   .replace("col=color;","elevated=float(pos.z>0.16);col=color;")
+   .replace("gl_PointSize=dia;","gl_PointSize=max(1.,dia*rasterScale);");
+ const dualFragment=frag.replace("out vec4 outColor;",
+   "flat in float elevated;layout(location=0) out vec4 outColor;layout(location=1) out vec4 coverage;")
+   .replace("col.a*exp(-.5*k));","col.a*exp(-.5*k));coverage=vec4(outColor.rgb,elevated*outColor.a);");
+ compositePass=program(dualVertex,dualFragment);
+ compositePass.preview=gl.getUniformLocation(compositePass.program,"preview");
+ compositePass.keep=gl.getUniformLocation(compositePass.program,"keep");
+ compositePass.rasterScale=gl.getUniformLocation(compositePass.program,"rasterScale");
+ compositeBuffer=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,compositeBuffer);
+ const base=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,base);
+ gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA8,W,H);
+ gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,base);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,maskTexture,0);
+ gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("비교 화면 합성 버퍼를 만들 수 없습니다.");
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);
+}
+function drawForegroundMask(c,index){
+ gl.bindFramebuffer(gl.FRAMEBUFFER,maskBuffer);gl.viewport(0,0,W,H);
+ gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+ gl.bindVertexArray(gsVAO);uniforms(maskPass,c,index);
+ gl.uniform1i(maskPass.preview,previewDraw);
+ gl.drawElements(gl.POINTS,drawCount,gl.UNSIGNED_INT,0);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+let frontPass,underlyingRoad;
+async function initFrontRoad(){
+ await script(frontFolder+"/index.js");
+ frontPass=program(`#version 300 es
+ layout(location=0) in vec2 uv; uniform vec4 rect,region;
+ uniform vec3 eye,rig;uniform mat3 axes;uniform vec2 resolution;uniform float focal;out vec2 src;
+ void main(){vec2 xy=rect.xy+uv*rect.zw;float c=cos(rig.z),s=sin(rig.z);
+ vec2 world=rig.xy+mat2(c,-s,s,c)*xy;vec3 p=axes*(vec3(world,0.)-eye);
+ gl_Position=vec4(2.*focal*p.xy/resolution,p.z-.8,p.z);src=region.xy+uv*region.zw;}`,
+ `#version 300 es
+ precision highp float;uniform sampler2D source,foreground;uniform float panelX,scale;
+ in vec2 src;out vec4 color;
+ ${matchedPaint?`uniform sampler2D underneath;uniform vec4 region;
+ float paintSignal(vec3 rgb){return (.5*(rgb.r+rgb.g)-rgb.b)*255.;}
+ float lightness(vec3 rgb){return dot(rgb,vec3(.299,.587,.114));}
+ vec4 fitPaint(vec4 obs){
+   vec2 pixel=gl_FragCoord.xy-vec2(panelX,0.);
+   vec2 size=vec2(textureSize(underneath,0)),atlas=vec2(textureSize(source,0));
+   vec3 base=texture(underneath,pixel/size).rgb;
+   mat2 jac=mat2(dFdx(src),dFdy(src));
+   if(abs(determinant(jac))<.00001)return vec4(0.);
+   mat2 toScreen=inverse(jac);
+   // Estimate the illumination difference from paired non-yellow shoulders
+   // in the actual rendered road and the same points in the source photo.
+   vec3 sum=vec3(0.);float weights=0.;
+   for(int i=0;i<8;i++){
+     float side=i%2==0?-1.:1.;
+     vec2 offset=vec2(side*(i<4?7.:13.),i%4<2?-2.:2.);
+     vec2 uv=src+offset;
+     if(any(lessThan(uv,region.xy+.5))||any(greaterThan(uv,region.xy+region.zw-.5)))continue;
+     vec2 at=pixel+toScreen*offset;
+     if(any(lessThan(at,vec2(.5)))||any(greaterThan(at,size-.5)))continue;
+     vec4 ref=texture(source,uv/atlas);vec3 dst=texture(underneath,at/size).rgb;
+     float w=ref.a*(1.-smoothstep(12.,28.,max(paintSignal(ref.rgb),paintSignal(dst))));
+     w*=smoothstep(.08,.18,min(lightness(ref.rgb),lightness(dst)));
+     w*=1.-smoothstep(.12,.28,abs(lightness(dst)-lightness(ref.rgb)));
+     sum+=w*(dst-ref.rgb);weights+=w;
+   }
+   vec3 adjusted=clamp(obs.rgb+clamp(sum/max(1.,weights),vec3(-.10),vec3(.10)),0.,1.);
+   float line=smoothstep(12.,30.,max(paintSignal(obs.rgb),paintSignal(base)));
+   float support=smoothstep(.075,.16,lightness(base));
+   return vec4(adjusted,obs.a*line*support);
+ }`:""}
+ void main(){vec4 a=texture(source,src/vec2(textureSize(source,0)));
+ ${matchedPaint?"a=fitPaint(a);":""}
+ vec2 px=(gl_FragCoord.xy-vec2(panelX,0.))*scale;
+ float masked=texelFetch(foreground,ivec2(px),0).a;
+ color=vec4(a.rgb,a.a*(1.-masked));}`);
+ gl.useProgram(frontPass.program);
+ for(const u of ["rig","rect","region","panelX","scale"])frontPass[u]=gl.getUniformLocation(frontPass.program,u);
+ gl.uniform1i(gl.getUniformLocation(frontPass.program,"source"),12);
+ gl.uniform1i(gl.getUniformLocation(frontPass.program,"foreground"),3);
+ if(matchedPaint){
+  gl.uniform1i(gl.getUniformLocation(frontPass.program,"underneath"),13);
+  underlyingRoad=gl.createTexture();gl.activeTexture(gl.TEXTURE13);gl.bindTexture(gl.TEXTURE_2D,underlyingRoad);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGB8,W,H);
+  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+ }
+ await script('fixed_calibration/approved_front_road/index.js');
+ if(approvedFrontRoad.calibration!==window.hw4FixedRoad.sha256 ||
+    approvedFrontRoad.frames.length!==playFrames)throw Error('전방 사진과 캘리를 확인해 주세요.');
+ function makeBank(folder,info,pages,format){
+   const load=texturePages(Math.ceil(info.frames.length/info.pageFrames),async page=>{
+     const first=page*info.pageFrames;
+     if(!info.frames.slice(first,first+info.pageFrames).some(Boolean))return [];
+     await script(folder+"/"+page+".js");
+     return [await pageTexture(format,pages[page])];
+   });
+   return {load,info,current:-1};
+ }
+ priorFront=makeBank(frontFolder,frontRoad,frontPages,surfacePaint?'webp':'png');
+ approvedFront=makeBank('fixed_calibration/approved_front_road',approvedFrontRoad,approvedFrontPages,'png');
+}
+let priorFront,approvedFront;
+async function loadFrontRoad(k,m){
+ async function load(bank){
+   const page=Math.floor(k/bank.info.pageFrames);
+   if(page===bank.current)return;
+   [bank.texture]=await bank.load(page);bank.current=page;
+ }
+ await Promise.all([fixedPhotos(m)?load(approvedFront):null,
+                    !fixedPhotos(m)||compareFixed(m)?load(priorFront):null]);
+}
+function drawFrontRoad(c,index,offset,scale,approved){
+ const bank=approved?approvedFront:priorFront;
+ const k=playbackIndex(index),r=bank.info.frames[k];
+ if(!r||Math.floor(k/bank.info.pageFrames)!==bank.current)return;
+ gl.activeTexture(gl.TEXTURE12);gl.bindTexture(gl.TEXTURE_2D,bank.texture);gl.activeTexture(gl.TEXTURE0);
+ if(matchedPaint){
+  gl.activeTexture(gl.TEXTURE13);gl.bindTexture(gl.TEXTURE_2D,underlyingRoad);
+  gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,offset,0,W,H);gl.activeTexture(gl.TEXTURE0);
+ }
+ uniforms(frontPass,c);
+ gl.uniform3fv(frontPass.rig,poseAt(index).slice(0,3));
+ gl.uniform4fv(frontPass.rect,r.slice(0,4));gl.uniform4f(frontPass.region,r[6],r[7],r[4],r[5]);
+ gl.uniform1f(frontPass.panelX,offset);gl.uniform1f(frontPass.scale,scale);
+ gl.bindVertexArray(photoVAO);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+let skyTexture,skyPass,skyVAO,skyBytes,skyTick=-1;
+async function setupRigSky(){
+  await script("fixed_calibration/joint_fit/cloud.js");
+  const packed=Uint8Array.from(atob(window.rigCloud),c=>c.charCodeAt(0));
+  delete window.rigCloud;
+  skyBytes=new Uint8Array(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  if(skyBytes.length!==600*80*16*3)throw Error("하늘 영상 길이 오류");
+  skyPass=program(`#version 300 es
+    out vec2 uv;
+    void main(){uv=vec2(gl_VertexID&1,gl_VertexID>>1);
+      gl_Position=vec4(uv.x*2.-1.,1.-2.*116.*uv.y/360.,0.,1.);}`,
+    `#version 300 es
+    precision highp float;in vec2 uv;uniform sampler2D imageSky;out vec4 col;
+    void main(){col=vec4(texture(imageSky,uv).rgb,1.-smoothstep(104./116.,1.,uv.y));}`);
+  skyVAO=gl.createVertexArray();
+  skyTexture=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,skyTexture);
+  for(const p of [gl.TEXTURE_MAG_FILTER,gl.TEXTURE_MIN_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+}
+function drawRigSky(c,index){
+  if(!atReference()){drawObservedSky(c,index);return}
+  const k=playbackIndex(index);
+  gl.useProgram(skyPass.program);gl.bindVertexArray(skyVAO);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,skyTexture);
+  if(skyTick!==k){
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,80,16,0,gl.RGB,gl.UNSIGNED_BYTE,skyBytes.subarray(k*3840,(k+1)*3840));
+    skyTick=k;
+  }
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+
+
+// Directional observations sit behind the scene. Close to the recorded chase pose,
+// also use its higher-resolution photo detail with a confidence-weighted reprojection.
+function applyRigLinks(frames,links,imageTracks){
+ const sedan=[.53,.62,.7,.81,.91,.97,.99,1,1,1,.99,.98,.96,.91,.83,.74,.65];
+ return frames.map((objects,k)=>{
+    if(!links.rows[k].length)return objects;
+    const keep=objects.filter(o=>!links.suppress[k].includes(o.id));
+    if(imageTracks){
+       for(const obs of Object.values(imageTracks[k]).flat()){
+          if(!links.suppress[k].includes(obs.track_id))continue;
+          const pair=links.report.find(r=>r.start<=k && k<=r.end && r.originals.includes(obs.track_id));
+          obs.track_id=pair?.originals[0]??null;
+       }
+    }
+    for(const obj of links.rows[k]){
+       const {size,paint,pose,id}=obj;
+       let photo=null;
+       if(obj.sample){
+        const [source,prior,params]=obj.sample;
+        const old=frames[source].find(o=>o.id===prior)?.body?.photo;
+        if(old)photo={...old,...params};
+       }
+       keep.push({id,pose,cls:2,dims:size,linked:true,body:{shape:null,size,roof:sedan.map(h=>h*size[2]),paint,photo}});
+    }
+    return keep;
+ });
+}
+
+// The arrival map prevents a photo taken later in the drive from filling an earlier view.
+async function setupObservedGround(){
+ await script('fixed_calibration/joint_fit/ground_history.js');
+ const map=window.rigGroundHistory;
+ const images=await Promise.all([map.color,map.arrival].map(async bytes=>{
+   const im=new Image();im.src='data:image/png;base64,'+bytes;await im.decode();return im;
+ }));
+ const ground=program(`#version 300 es
+   out vec2 screen;
+   void main(){screen=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(screen,0.,1.);}`,
+  `#version 300 es
+   precision highp float;
+   uniform mat3 axes;uniform vec3 eye;uniform vec2 resolution,origin,rig;
+   uniform float focal,stepSize;uniform int tick;
+   uniform sampler2D colors,arrival;
+   in vec2 screen;out vec4 col;
+   void main(){
+     vec3 ray=transpose(axes)*vec3(screen*resolution/(2.*focal),1.);
+     if(ray.z>=-.0001 || eye.z<=0.)discard;
+     vec2 hit=eye.xy-ray.xy*(eye.z/ray.z);
+     float fade=smoothstep(12.,24.,distance(hit,rig));
+     if(fade<=0.)discard;
+     vec2 pixel=(hit-origin)/stepSize-.5;
+     ivec2 cell=ivec2(floor(pixel));
+     if(any(lessThan(cell,ivec2(0)))||any(greaterThanEqual(cell+1,textureSize(colors,0))))discard;
+     vec2 f=fract(pixel);vec3 rgb=vec3(0.);float cover=0.;
+     for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+       ivec2 q=cell+ivec2(x,y);
+       ivec2 t=ivec2(round(texelFetch(arrival,q,0).rg*255.));
+       if(t.x+256*t.y>tick)continue;
+       float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y);
+       rgb+=w*texelFetch(colors,q,0).rgb;cover+=w;
+     }
+     if(cover<.001)discard;
+     col=vec4(rgb/cover,cover*fade);
+   }`);
+ const loc=name=>gl.getUniformLocation(ground.program,name);
+ const tick=loc('tick'),rig=loc('rig');
+ gl.useProgram(ground.program);gl.uniform2fv(loc('origin'),map.origin);gl.uniform1f(loc('stepSize'),map.step);
+ gl.uniform1i(loc('colors'),0);gl.uniform1i(loc('arrival'),15);
+ const textures=images.map(im=>{
+   const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);return tex;
+ });
+ delete window.rigGroundHistory;
+ return (c,index)=>{
+   gl.activeTexture(gl.TEXTURE15);
+   gl.bindTexture(gl.TEXTURE_2D,textures[1]);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,textures[0]);
+   gl.bindVertexArray(null);uniforms(ground,c,index);gl.uniform1i(tick,playbackIndex(index));gl.uniform2fv(rig,poseAt(index).slice(0,2));
+   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   gl.drawArrays(gl.TRIANGLES,0,3);
+ };
+}
+
+async function setupNearGrass(){
+ await script("fixed_calibration/joint_fit/near_grass.js");
+ const a=window.rigNearGrass;
+ const bytes=Uint8Array.from(atob(a.bytes),c=>c.charCodeAt(0));
+ delete a.bytes;
+ const pixels=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+ const count=a.origins.length;
+ if(pixels.byteLength!==count*a.dim*a.dim*4)throw Error("잔디 지도 크기 불일치");
+ const tex=gl.createTexture();
+ gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);
+ gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,a.dim,a.dim,count,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixels));
+ for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D_ARRAY,p,gl.LINEAR);
+ for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D_ARRAY,p,gl.CLAMP_TO_EDGE);
+ const scene=gl.createTexture();
+ gl.activeTexture(gl.TEXTURE13);gl.bindTexture(gl.TEXTURE_2D,scene);
+ gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGB8,W,H);
+ for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);
+ gl.activeTexture(gl.TEXTURE0);
+ const pass=program(`#version 300 es
+   out vec2 screen;
+   void main(){screen=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(screen,0.,1.);}`,
+  `#version 300 es
+   precision highp float;
+   uniform highp sampler2DArray grass;
+   uniform sampler2D foreground,roadScene;
+   uniform mat3 axes; uniform vec3 eye;
+   uniform vec2 resolution,previousOrigin,currentOrigin;
+   uniform float focal,span,tick,phase,panelX,scale;
+   in vec2 screen;out vec4 col;
+   vec4 sampleTile(vec2 hit,vec2 origin,float layer){
+     vec2 uv=(hit-origin)/span;
+     if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return vec4(0.);
+     return texture(grass,vec3(uv,layer));
+   }
+   void main(){
+     vec3 ray=transpose(axes)*vec3(screen*resolution/(2.*focal),1.);
+     if(ray.z>=-.001)discard;
+     vec2 hit=eye.xy-ray.xy*(eye.z/ray.z);
+     col=mix(sampleTile(hit,previousOrigin,max(0.,tick-1.)),sampleTile(hit,currentOrigin,tick),phase);
+     if(col.a<.02)discard;
+     // Keep the higher-resolution paint in the atlas at its measured position.
+     ivec2 screenPx=ivec2(gl_FragCoord.xy-vec2(panelX,0.));
+     vec3 base=texelFetch(roadScene,screenPx,0).rgb;
+     float yellow=smoothstep(.035,.085,min(base.r,base.g)-base.b);
+     vec3 luma=vec3(.299,.587,.114);
+     float light=dot(base,luma);
+     float shoulder=0.;
+     for(int i=0;i<4;i++){
+       ivec2 d=i==0?ivec2(5,0):i==1?ivec2(-5,0):i==2?ivec2(0,4):ivec2(0,-4);
+       shoulder+=dot(texelFetch(roadScene,clamp(screenPx+d,ivec2(0),ivec2(resolution)-1),0).rgb,luma)*.25;
+     }
+     float white=smoothstep(.03,.10,light-shoulder)*smoothstep(.48,.62,light);
+     col*=1.-max(yellow,white);
+     ivec2 px=ivec2((gl_FragCoord.xy-vec2(panelX,0.))*scale);
+     col*=1.-texelFetch(foreground,px,0).a;
+   }`);
+ const uniform=n=>gl.getUniformLocation(pass.program,n);
+ gl.useProgram(pass.program);gl.uniform1i(uniform('grass'),15);gl.uniform1i(uniform('foreground'),3);
+ gl.uniform1i(uniform('roadScene'),13);
+ gl.uniform1f(uniform('span'),a.step*a.dim);
+ const tick=uniform('tick'),phase=uniform('phase'),prev=uniform('previousOrigin'),cur=uniform('currentOrigin');
+ const panel=uniform('panelX'),scale=uniform('scale');
+ return (c,index,offset,rasterScale)=>{
+   const k=playbackIndex(index),j=Math.floor(k/a.stride);
+   gl.activeTexture(gl.TEXTURE13);
+   gl.bindTexture(gl.TEXTURE_2D,scene);gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,offset,0,W,H);
+   gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);gl.activeTexture(gl.TEXTURE0);
+   gl.bindVertexArray(null);uniforms(pass,c,index);
+   gl.uniform1f(tick,j);gl.uniform1f(phase,Math.min(1,(k%a.stride+1)/a.stride));
+   gl.uniform2fv(prev,a.origins[Math.max(0,j-1)]);gl.uniform2fv(cur,a.origins[j]);
+   gl.uniform1f(panel,offset);gl.uniform1f(scale,rasterScale);
+   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLES,0,3);
+ };
+}
+
+let handoffFrames;
+function isHandoffPair(m){
+ return Boolean(handoffFrames && m==='smooth' && el('mode').value==='handoffAB');
+}
+function setupHandoffReplay(){
+ const data=window.rigHandoffs,control=el('handoffOn');
+ if(!recordedVehicles || !data || data.source_hash!==recordedTrackHash || data.frames!==recordedFrames.length)return;
+ const additions=recordedFrames.slice();
+ for(const event of data.events){
+   if(!event.bridge)continue;
+   const car=recordedFrames[event.last].find(o=>o.id===event.id);
+   const arrival=recordedFrames[event.first].find(o=>o.id===event.id);
+   if(!car||!arrival||event.bridge.length!==event.first-event.last-1||
+      !car.pose.every((v,i)=>Math.abs(v-event.source[i])<.0001)||
+      !arrival.pose.every((v,i)=>Math.abs(v-event.arrival[i])<.0001))continue;
+   if(event.bridge.some((_,j)=>additions[event.last+j+1].some(o=>o.id===event.id)))continue;
+   event.bridge.forEach((pose,j)=>{
+     const k=event.last+j+1;
+     additions[k]=[...additions[k],{...car,pose,handoff:true}];
+   });
+ }
+ handoffFrames=additions;
+ control.parentElement.hidden=false;control.checked=true;control.onchange=()=>update();
+ el('handoffOption').disabled=false;el('handoffJump').hidden=false;
+ el('handoffJump').onclick=()=>{
+   if(locked())return;
+   stop();viewerHome();mode='smooth';el('mode').value='handoffAB';at(playbackTime(172));
+ };
+ if(location.hash==='#handoff'){
+   viewerHome();mode='smooth';el('mode').value='handoffAB';frame=playbackTime(172);
+   el('time').value=172;el('stamp').textContent=(172/playHz).toFixed(2)+'초';
+ }
+}
+
+window.hw4CurrentFrames=[];
+const currentFrames=new Map();
+let currentShader,currentTex,gapTex,currentVAO,currentKey=-1,gapKey=-1;
+let drawHorizon,drawObservedGround,drawNearGrass;
+async function setupCurrentBackdrop(){
+ [drawHorizon,drawObservedGround,drawNearGrass]=await Promise.all([setupCameraBackdrop(),setupObservedGround(),setupNearGrass()]);
+ if(allowFrontBg && query.get('frontBg')==='depth')await setupFrontBackground();
+}
+function atReference(){
+ const radius=16.2,theta=16.9*Math.PI/180;
+ return !hasSourceCamera() && chaseHome && Math.abs(Math.sin(az))<.00001 && Math.cos(az)<0 &&
+ Math.abs(tilt-11.6*Math.PI/180)<.00001 && Math.abs(dist-radius*Math.cos(theta)/Math.cos(tilt))<.0001 &&
+ Math.abs(panX+.42)<.0001 && Math.abs(panY+6.8)<.0001 &&
+ Math.abs(aimZ-(.8+radius*Math.sin(theta)-radius*Math.cos(theta)*Math.tan(tilt)))<.0001;
+}
+function currentOn(){
+ return el("currentRaw").checked && (mode==="smooth" || mode==="sceneAB");
+}
+function drawCurrentHorizon(c,index){
+ if(currentOn()){
+  drawCurrent(c,index,true);
+  drawHorizon(c,index);
+  drawCurrent(c,index);
+  document.body.dataset.currentIndex=String(playbackIndex(index));
+ }
+ // World-aligned ground observations belong to the road in both comparisons.
+ drawObservedGround(c,index);
+}
+const referencePitch=11.6*Math.PI/180, referenceElevation=16.9*Math.PI/180;
+const refY=-16.2*Math.cos(referenceElevation), refZ=.8+16.2*Math.sin(referenceElevation);
+function detailBaseline(c,index){
+ const e=world(-.42,refY,refZ,index);
+ return Math.hypot(...c.eye.map((v,i)=>v-e[i]));
+}
+function loadCurrent(k){
+ if(currentFrames.has(k))return currentFrames.get(k).promise;
+ const group=Math.floor(k/30), image=new Image();
+ const sample=window.rigVehicleBackgrounds[k],gap=sample?new Image():null;
+ const promise=(async()=>{
+   await script("fixed_calibration/joint_fit/current_"+String(group).padStart(2,"0")+".js");
+   image.src="data:image/webp;base64,"+window.hw4CurrentFrames[group][k%30];
+   if(gap)gap.src='data:image/png;base64,'+sample;
+   await Promise.all([image.decode(),gap?.decode()]);
+   if(image.width!==640||image.height!==176)throw Error("원거리 영상 크기 오류");
+   return image;
+ })();
+ currentFrames.set(k,{promise,image,gap});return promise;
+}
+async function prepareCurrent(index){
+ const status=el("currentStatus");
+ const enabled=currentOn();
+ status.textContent=mode==="gs"?"3DGS 단독 보기":enabled?"원거리 영상 켜짐 · 3DGS와 사진 노면 뒤에 표시":"원거리 영상 꺼짐";
+ if(!enabled)return;
+ const k=playbackIndex(index);
+ const nearReference=detailBaseline(camera(index),index)<4;
+ if(nearReference && !window.rigVehicleBackgrounds)await script('fixed_calibration/joint_fit/vehicle_gap_background.js');
+ await Promise.all([loadCameraBackdrop(k),nearReference?loadCurrent(k):null]);
+ for(const i of currentFrames.keys())if(i<k-4||i>k+8)currentFrames.delete(i);
+ if(nearReference)for(let i=k+1;i<=Math.min(k+3,599);i++)loadCurrent(i).catch(()=>currentFrames.delete(i));
+}
+function drawCurrent(c,index,background=false){
+ const k=playbackIndex(index),entry=currentFrames.get(k),tex=background?entry?.gap:entry?.image;
+ const baseline=detailBaseline(c,index);
+ if(!currentOn()||baseline>=4||!tex?.complete||!tex.naturalWidth)return;
+ if(!currentShader){
+  currentShader=program(`#version 300 es
+   out vec2 screen;
+   void main(){
+    screen=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+    gl_Position=vec4(screen,0.,1.);
+   }`,`#version 300 es
+   precision highp float;in vec2 screen;uniform sampler2D feed;
+   uniform mat3 axes;uniform vec3 eye,rig,refEye;uniform vec2 resolution,refPitch;
+   uniform float focal,baseline;out vec4 col;
+   void main(){
+    vec3 ray=transpose(axes)*vec3(screen*resolution/(2.*focal),1.);
+    float co=cos(rig.z),si=sin(rig.z);
+    mat2 local=mat2(co,si,-si,co);
+    vec3 off=vec3(local*(eye.xy-rig.xy),eye.z);
+    ray.xy=local*ray.xy;
+    float a=dot(ray.xy,ray.xy),b=dot(off.xy,ray.xy);
+    float disc=b*b+a*(52.*52.-dot(off.xy,off.xy));
+    if(a<.0001||disc<=0.)discard;
+    float t=(sqrt(disc)-b)/a;if(t<=0.)discard;
+    vec3 p=off+t*ray-refEye;
+    float depth=dot(p.yz,vec2(refPitch.x,-refPitch.y));
+    if(depth<=0.)discard;
+    vec2 pixel=resolution*.5+focal*vec2(p.x,-dot(p.yz,refPitch.yx))/depth;
+    vec2 uv=(pixel-vec2(0.,64.))/vec2(640.,176.);
+    if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;
+    col=texture(feed,uv);col.a*=1.-smoothstep(0.,4.,baseline);
+   }`);
+  for(const name of ['rig','refEye','refPitch','baseline'])currentShader[name]=gl.getUniformLocation(currentShader.program,name);
+  currentTex=gl.createTexture();gapTex=gl.createTexture();currentVAO=gl.createVertexArray();
+  gl.activeTexture(gl.TEXTURE0);
+  for(const texture of [currentTex,gapTex]){
+   gl.bindTexture(gl.TEXTURE_2D,texture);
+   for(const p of [gl.TEXTURE_MAG_FILTER,gl.TEXTURE_MIN_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+   for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  }
+ }
+ gl.disable(gl.DEPTH_TEST);gl.disable(gl.STENCIL_TEST);gl.enable(gl.BLEND);
+ gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);uniforms(currentShader,c,index);
+ gl.uniform3fv(currentShader.rig,poseAt(index).slice(0,3));gl.uniform3f(currentShader.refEye,-.42,refY,refZ);
+ gl.uniform2f(currentShader.refPitch,Math.cos(referencePitch),Math.sin(referencePitch));
+ gl.uniform1f(currentShader.baseline,baseline);
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,background?gapTex:currentTex);gl.bindVertexArray(currentVAO);
+ if((background?gapKey:currentKey)!==k){
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tex);
+   if(background)gapKey=k;else currentKey=k;
+ }
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ gl.disable(gl.BLEND);
+ document.body.dataset.currentIndex=String(k);
+}
+function trafficAt(c,index,offset,layer){
+ if(!trafficLayer)return;
+ const k=playbackIndex(index);
+ // Submit the complete track list. Camera projection, depth and the viewport determine visibility.
+ if(motionPanel.renderTraffic(c,k,index,offset,mode))return;
+ const bridged=handoffFrames && (isHandoffPair(mode)?offset>0:el('handoffOn').checked);
+ const replay=bridged?handoffFrames[k]:undefined;
+ trafficLayer.draw(c,index,offset,replay,!hasSourceCamera());
+ if(!el("vehicles").checked)el("liveStats").textContent="주변 차량 표시 꺼짐";
+ else if(recordedVehicles){
+  const views=Object.values(recordedImageTracks?.[k]||{});
+  const imageOnly=views.flat().filter(o=>o.track_id==null).length;
+  const added=replay?replay.length-recordedFrames[k].length:0;
+  el("liveStats").textContent="관측 3D 차량 "+recordedFrames[k].length+"대 · 전환 중 예측 "+added+"대 · 2D 전용 관측 "+imageOnly+"건 (카메라별)";
+ }
+}
+el("currentRaw").onchange=()=>update();
+
+function render(c,m,index=frame){
+ delete document.body.dataset.currentIndex;
+ gl.clearColor(.055,.063,.075,1);gl.clear(gl.COLOR_BUFFER_BIT);overlay.clearRect(0,0,ego.width,H);
+ const jointActive=m==='smooth'&&jointCompare(),jointPair=lanePair(m)&&jointActive;
+ const panels=motionPanel.modes(m)?Array(2).fill(jointActive&&el('jointGs').checked?'gs':m):compareFixed(m)?['smooth','smooth']:jointActive&&el('jointGs').checked?(jointPair?['gs','gs']:['gs']):(lanePair(m)||isHandoffPair(m)||isLocalPair(m))?["smooth","smooth"]:m==="sceneAB"?["gs","smooth"]:[m];
+ const frontBg=m!=="gs" && el("frontBg").checked && drawFrontBackground;
+ const sharedScene=previewDraw && !jointActive && m!=="gs" && m!=="photo" && m!=="sceneAB";
+ // Rasterize the Gaussian layer at a lower sampling rate only in dense
+ // moving views. The photo atlas, camera and output canvas stay full size.
+ const rasterScale=sharedScene && repeatKeep<.7 ? .5 : 1;
+ const rw=W*rasterScale,rh=H*rasterScale;
+ const sky=el("showSky").checked;
+ if(sharedScene){
+  gl.bindFramebuffer(gl.FRAMEBUFFER,compositeBuffer);gl.viewport(0,0,rw,rh);
+  gl.clearBufferfv(gl.COLOR,0,[.055,.063,.075,1]);gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]);
+  if(sky || frontBg || m==="smooth"){
+   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);if(sky)drawSkySupport(c,index);
+   if(m==="smooth")drawCurrentHorizon(c,index);
+   if(sky)drawRigSky(c,index);
+   if(frontBg && m==="smooth")drawFrontBackground(c,index,sky);
+   gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+  }
+  gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.bindVertexArray(gsVAO);uniforms(compositePass,c,index);gl.uniform1i(compositePass.preview,true);
+  gl.uniform1f(compositePass.rasterScale,rasterScale);
+  gl.drawElements(gl.POINTS,drawCount,gl.UNSIGNED_INT,0);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  for(let i=0;i<panels.length;i++)gl.blitFramebuffer(0,0,rw,rh,i*W,0,(i+1)*W,H,gl.COLOR_BUFFER_BIT,rasterScale===1?gl.NEAREST:gl.LINEAR);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+ }else if(m!=="gs") drawForegroundMask(c,index);
+ panels.forEach((layer,i)=>{
+  const jointPanel=jointActive&&(!jointPair||i===1)&&el('jointOn').checked&&Boolean(drawJointRoad);
+  const approved=layer==='smooth' && fixedPhotos(m) && (!compareFixed(m)||i===1);
+  const bank=approved?fixedSurface.forFrame(index):priorAtlas;
+  const offset=i*W;gl.viewport(offset,0,W,H);
+  if(sky&&!sharedScene)drawSkySupport(c,index);
+  if(layer==="smooth" && !sharedScene)drawCurrentHorizon(c,index);
+  if(sky&&!sharedScene)drawRigSky(c,index);
+  if(frontBg && layer==="smooth" && !sharedScene)drawFrontBackground(c,index,sky);
+  if(m==="gs" && drawContinuousSplats && !sky){
+   drawContinuousSplats(c,index);
+  }else if(layer!=="photo"&&!sharedScene){
+   gl.bindVertexArray(gsVAO);uniforms(gs,c,index);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   gl.uniform1i(gs.preview,previewDraw);
+   gl.uniform1f(gs.jointGain,jointPanel ? .001 : 0.);
+   gl.drawElements(gl.POINTS,drawCount,gl.UNSIGNED_INT,0)
+  }
+  const priorVerge=lanePair(m)&&i===0&&comparisonRef()==='priorVerge';
+  const heightBase=lanePair(m)&&i===0&&(jointPair||comparisonRef()==='heightBase');
+  const ref=lanePair(m)&&i===0&&!heightBase?(priorVerge?'rightRoad':comparisonRef()):null;
+  const liftPhoto=!ref&&!heightBase&&rightPhoto()&&el('heightOn').checked;
+  const fixOverlap=!ref&&rightPhoto()&&el('vergeOn').checked&&Boolean(drawVerge);
+  const surfaceOnly=usesObservedSurface()||ref==='surfaceRoad';
+  if(layer!=="gs" && !surfaceOnly){
+  gl.bindVertexArray(photoVAO);uniforms(photo,c);
+  gl.uniform1i(photo.grassFrame,fixOverlap?playbackIndex(index)+1:0);
+  if(fixOverlap){
+    gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,photo.grassTextures[0]);
+    gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,photo.grassTextures[1]);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  gl.uniform3fv(photo.roadRig,poseAt(index).slice(0,3));
+  gl.uniform1i(photo.limitOblique,layer==="smooth");
+  if(window.rigNearGrass){
+    const a=window.rigNearGrass,s=playbackIndex(index)/a.stride,j=Math.floor(s);
+    const old=a.sideSupport[Math.max(0,j-1)],now=a.sideSupport[j],t=Math.min(1,s-j+1/a.stride);
+    gl.uniform2f(photo.sideSupport,old[0]+(now[0]-old[0])*t,old[1]+(now[1]-old[1])*t);
+  }
+   gl.uniform1f(photo.maskScale,rasterScale);
+  gl.uniform1f(photo.panelX,offset);
+  const smooth=layer==="smooth";
+  const observation=Math.floor(index);
+  const observedSeq=drivePlayback.sourceSeq[playbackIndex(index)];
+  gl.uniform1f(photo.verifiedWeight,verifiedPaint && smooth?Math.max(0,Math.min(1,(observedSeq-window.outerPaint.endSource)/6)):0);
+  if(autoPaintEnabled)gl.uniform1f(photo.autoTick,smooth?(observedSeq-window.autoPaint.first)/window.autoPaint.stride+1:-1);
+  const regions=(!fixedRig && (layer==="hybrid"||smooth))?(laneSupport[observation]||[]):[];
+  const t=smooth&&index>=9?Math.min(1,((index%9)+1)/9):1;
+  gl.uniform1f(photo.phase,t*t*(3-2*t));
+  const lines=t<1?(onPlaybackGrid(index)?drivePlayback.lines[playbackIndex(index)]:(transitionLanes[observation]||[])):[];
+  gl.uniform1i(photo.lineCount,lines.length);
+  if(lines.length){
+   gl.uniform4fv(photo["lines[0]"],lines.flat());
+   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+   for(const [ax,ay,bx,by] of lines){
+    x0=Math.min(x0,ax,bx);y0=Math.min(y0,ay,by);x1=Math.max(x1,ax,bx);y1=Math.max(y1,ay,by);
+   }
+   gl.uniform4f(photo.laneBounds,x0-.56,y0-.56,x1+.56,y1+.56);
+  }
+  gl.uniform1i(photo.regionCount,regions.length);
+  const stamp=regions.length&&pillarOverlay?.frames[observation];
+  gl.uniform4fv(photo.stampTile,stamp?stamp.slice(2):[0,0,0,0]);
+  if(stamp)gl.uniform2fv(photo.stampOrigin,stamp.slice(0,2));
+  if(regions.length){
+   gl.uniform4fv(photo["regions[0]"],regions.flatMap(r=>r.slice(0,4)));
+   gl.uniform1fv(photo["missing[0]"],regions.map(r=>r[4]));
+  }
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  for(const tile of bank.tiles){
+   if(!possiblyVisible(tile,c))continue;
+   const key=Math.floor(index/9);
+   bindRoadPatch(smooth?key:-1,tile.name,gl.TEXTURE4,photo.currentPatch,bank);
+   bindRoadPatch(smooth&&t<1?key-1:-1,tile.name,gl.TEXTURE5,photo.priorPatch,bank);
+   gl.activeTexture(gl.TEXTURE0);
+   if(t<1){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,bank.previousTiles.get(tile.name)?.tex||emptyTile);gl.activeTexture(gl.TEXTURE0)}
+   gl.uniform2f(photo.corner,tile.x,tile.y);gl.uniform1f(photo.span,tile.span);gl.bindTexture(gl.TEXTURE_2D,tile.tex);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)
+  }
+  }
+  if(surfaceOnly){
+    observedSurface.draw(c,index,offset,rasterScale);
+  }else{
+  if(frontPaint && layer==="smooth")drawFrontRoad(c,index,offset,rasterScale,approved);
+  const paintOwner=approved?drawApprovedMark:drawOwnedMark;
+  if(registeredRoad && paintOwner && el("markOwner").checked && layer==="smooth")paintOwner(c,index,offset,rasterScale);
+  if(!approved && frontLock && drawLaneBoundary && layer==="smooth")drawLaneBoundary(c,index,offset,rasterScale);
+  if(layer==="smooth")drawNearGrass(c,index,offset,rasterScale);
+  if(useLaneRoad() && layer==="smooth"){
+    if((!ref&&useFusion())||ref==='laneFusion'||ref==='rightRoad')observedSurface.draw(c,index,offset,rasterScale,true,true);
+    const lane=laneAtlases[+approved];
+    if(!ref||ref==='laneRoad'||ref==='laneFusion'||ref==='rightRoad')lane.drawNear(c,index,offset,rasterScale);
+    if((!ref&&rightPhoto())||ref==='rightRoad')lane.drawRight(c,index,offset,rasterScale,liftPhoto);
+    if(priorVerge||fixOverlap)drawVerge(c,index,offset,rasterScale,liftPhoto);
+    if(jointPanel)drawJointRoad(c,index,offset,rasterScale);
+  }else if(layer==="smooth" && (isLocalPair(m)?i===1:el('localRoad').checked)){
+    localRoadLayer?.draw(c,index,offset,rasterScale);
+  }
+  }
+
+  trafficAt(c,index,offset,layer);
+ })
+ motionPanel.finish(c,index);
+}
+async function update(){
+ dirty=true;if(drawing||testing||!sceneReady)return;
+ drawing=true;
+ try{while(dirty){
+  dirty=false;F=hasSourceCamera()?window.sourceRig[sourceCamera.value].focal:chaseFocal;syncControls();const f=frame,m=mode,selection=comparisonState(),c=camera();
+   if(m!=="gs" && !usesObservedSurface())await switchRoad();
+   if(mode!==m||selection!==comparisonState())continue;
+  await Promise.all([fixedPhotos(m)?fixedSurface.prepare(f):null,useLaneRoad()?prepareNearLane():null,prepareSource(f),prepareCurrent(f),(usesObservedSurface()||useFusion())?prepareObservedSurface(playbackIndex(f)):null,
+   usesObservedSurface()||m==="gs"||(fixedPhotos(m)&&!compareFixed(m))?null:loadTiles(Math.floor(f/9)),m==="photo"?null:sort(c),
+   loadCameraBackdrop && !currentOn() && el("frontBg").checked && (m==="smooth"||m==="sceneAB")?loadCameraBackdrop(playbackIndex(f)):null,
+   !usesObservedSurface() && frontPaint && (m==="smooth"||m==="sceneAB")?loadFrontRoad(playbackIndex(f),m):null]);
+  if(mode!==m||selection!==comparisonState())continue;
+  layout(m);render(c,m,f);displaySource(f);el("state").textContent="";document.body.dataset.rendered=String(f);
+  if(lanePair(m))el('compareState').textContent='같은 시각 · 같은 카메라';
+ }}catch(e){fail(e)}finally{drawing=false}
+}
+function at(i){frame=i;el("time").value=playbackIndex(i);el("stamp").textContent=(i/sourceHz).toFixed(2)+"초";update()}
+function stop(){playRequested=false;playing=false;cancelAnimationFrame(playRequest);el("play").textContent="재생"}
+function play(now){if(!playing)return;const f=playbackTime(Math.floor(Math.max(0,now-playStart)*playHz/1000)%playFrames);if(f!==frame)at(f);playRequest=requestAnimationFrame(play)}
+function startPlayback(){
+ if(!firstViewReady){playRequested=true;el("play").textContent="재생 대기 취소";return}
+ if(liveVehicles){playRequested=false;playing=true;el("play").textContent="일시정지";advanceLive();return}
+ playRequested=false;playing=true;playStart=performance.now()-frame*1000/sourceHz;el("play").textContent="일시정지";playRequest=requestAnimationFrame(play);
+ if(mode!=="gs" && !usesObservedSurface()){
+   const key=Math.floor(frame/9)+1;
+   if(fixedPhotos(mode))fixedSurface.preload(key);
+   if(!fixedPhotos(mode)||compareFixed(mode))warmNext(key);
+ }
+}
+function locked(){return testing||!sceneReady}
+el("play").onclick=()=>{if(testing)return;if(playing||playRequested){stop();update()}else startPlayback()};
+el("time").oninput=e=>{if(!locked()){stop();at(playbackTime(+e.target.value))}};
+el("seven").onclick=()=>{if(!locked()){stop();at(126)}};el("seventeen").onclick=()=>{if(!locked()){stop();at(306)}};
+el("seam").onclick=()=>{if(!locked()){stop();at(playbackTime(79))}};
+el("mode").onchange=e=>{
+ if(e.target.value==='rightRoad'){
+   el('laneReference').value='jointBase';el('jointOn').checked=true;el('jointGs').checked=false;
+ }else if(!['laneAB','gs'].includes(e.target.value)&&comparisonRef()==='jointBase')el('laneReference').value='laneFusion';
+ if(!["rightRoad","smooth"].includes(e.target.value))el("fixedDiff").checked=false;
+ mode=["surfaceRoad","laneRoad","laneAB","laneFusion","rightRoad","handoffAB","localRoadAB"].includes(e.target.value)?"smooth":e.target.value;
+ update();
+};
+el("mode").disabled=false;
+function setLaneComparison(open){
+  if(testing)return;
+  mode='smooth';el('mode').value=open?'laneAB':'rightRoad';
+  syncControls();
+  if(open)el('compareState').textContent='비교 화면 불러오는 중…';
+  update();
+}
+el('laneCompare').onclick=()=>setLaneComparison(!lanePair(mode));
+el('rightMarkJump').onclick=()=>{
+  if(testing)return;
+  stop();viewerHome();
+  el('heightOn').checked=false;el('vergeOn').checked=false;el('laneReference').value='laneFusion';
+  mode='smooth';el('mode').value='laneAB';
+  syncControls();at(playbackTime(173));
+};
+el('vergeJump').onclick=()=>{
+  if(testing)return;
+  stop();viewerHome();el('vergeOn').checked=true;
+  el('heightOn').checked=false;el('laneReference').value='priorVerge';
+  mode='smooth';el('mode').value='laneAB';syncControls();at(playbackTime(173));
+};
+el('jointJump').onclick=()=>{
+  if(testing)return;
+  stop();viewerHome();el('vergeOn').checked=true;el('heightOn').checked=false;
+  el('laneReference').value='jointBase';el('jointOn').checked=true;el('jointGs').checked=false;
+  mode='smooth';el('mode').value='laneAB';syncControls();at(playbackTime(173));
+};
+el('jointGs').onchange=el('jointOn').onchange=()=>{syncControls();update()};
+el('heightJump').onclick=()=>{
+  if(testing)return;
+  stop();viewerHome();el('vergeOn').checked=true;el('heightOn').checked=true;
+  el('laneReference').value='heightBase';
+  mode='smooth';el('mode').value='laneAB';syncControls();at(playbackTime(173));
+};
+el('heightOn').onchange=()=>{
+  if(!rightPhoto()){mode='smooth';el('mode').value='rightRoad'}
+  syncControls();update();
+};
+el('vergeOn').onchange=()=>{
+  if(!rightPhoto()){mode='smooth';el('mode').value='rightRoad'}
+  syncControls();update();
+};
+el('laneReference').onchange=()=>{
+  el('heightOn').checked=comparisonRef()==='heightBase';
+  if(el('heightOn').checked)el('vergeOn').checked=true;
+  if(['rightRoad','priorVerge','jointBase'].includes(comparisonRef()))el('vergeOn').checked=true;
+  if(comparisonRef()==='jointBase'){el('jointOn').checked=true;el('jointGs').checked=false}
+  setLaneComparison(true);
+};
+el("surfaceEnd").onclick=()=>{if(!locked()){stop();at(playbackTime(playFrames-1))}};
+el("home").onclick=()=>{if(!locked()){viewerHome();update()}};
+el("nine").onclick=()=>{if(!locked()){stop();if(chaseHome||fixedChase)viewerHome();else reset();at(162)}};
+el("reverse").onclick=()=>{if(!locked()){stop();orbitTo(az+Math.PI);update()}};
+view.oncontextmenu=e=>e.preventDefault();
+view.onpointerdown=e=>{if(fixedChase||locked())return;view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,e.button===2||e.shiftKey]};
+view.onpointermove=e=>{if(!drag||locked())return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;
+ if(drag[2]){panX+=dist*.0015*(dx*Math.cos(az)-dy*Math.sin(az));panY+=dist*.0015*(-dx*Math.sin(az)-dy*Math.cos(az))}
+ else{orbitTo(az-dx*.007,Math.max(.035,Math.min(1.52,tilt+dy*.006)))}update()};
+view.onlostpointercapture=()=>{drag=null;update()};
+view.onwheel=e=>{e.preventDefault();if(!fixedChase&&!locked()){orbitTo(az,tilt,Math.max(1.3,Math.min(100,dist*Math.exp(Math.sign(e.deltaY)*.12))));update()}};
+function fail(e){el("state").textContent=String(e)+" · 뷰어 폴더의 joint_fit.html을 Chrome 또는 Edge에서 열어 주세요.";console.error(e);stop()}
+// Both joint fits use the exact same registered floor, rig and playback.
+const jointToggle=el('jointRefined');
+jointToggle.checked=query.get('joint')!=='original';
+const boundaryToggle=el('boundaryFit');
+const boundaryModel=makeBoundaryModel(script);
+const rangeVerge=el('rangeVerge');
+let rangeReady=false;
+rangeVerge.checked=query.get('vergeRange')==='on';
+rangeVerge.onchange=()=>update();
+function setupVergeAllocation(n){
+  const src=window.vergeAllocation;
+  if(!src || src.n!==n)return;
+  const bits=atob(src.data);
+  if(bits.length!==Math.ceil(n/8))return;
+  const flags=new Uint8Array(n);
+  let count=0;
+  for(let i=0;i<n;i++)count+=(flags[i]=(bits.charCodeAt(i>>3)>>(i&7))&1);
+  if(count!==src.marked)return;
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,flags,gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(6);
+  gl.vertexAttribPointer(6,1,gl.UNSIGNED_BYTE,false,0,0);
+  rangeReady=true;
+}
+function updateVergeAvailability(){
+  rangeVerge.disabled=!rangeReady || !boundaryModel.active ||
+    window.vergeAllocation?.after!==window.hw4JointBoundary?.after;
+  if(!rangeReady || (boundaryModel.active && rangeVerge.disabled))rangeVerge.checked=false;
+}
+let boundaryError='',preferredBoundary=jointToggle.checked && (query.get('joint')==='boundary'||query.get('vergeRange')==='on');
+boundaryToggle.checked=preferredBoundary;
+function boundaryFallback(err){
+  boundaryError='경계 모델을 열 수 없어 이전 공동 3DGS를 표시합니다.';
+  preferredBoundary=false;
+  boundaryToggle.checked=false;boundaryToggle.disabled=true;
+  el('jointNotice').textContent=boundaryError;
+  console.warn(boundaryError,err);
+}
+const refinedAsset='fixed_calibration/joint_fit/joint_refined.js';
+let refinedData, jointLoading;
+function getJointBackground(){
+ if(!jointLoading)jointLoading=(async()=>{
+   await script(refinedAsset);
+   const payload=window.hw4JointRefined;
+   if(!payload || payload.stride!==28 || !Number.isSafeInteger(payload.count) || payload.count<=0)
+     throw Error('공동 3DGS 배경 형식 오류');
+   const text=atob(payload.packed);
+   delete payload.packed;
+   const zip=new Uint8Array(text.length);
+   for(let j=0;j<text.length;j++)zip[j]=text.charCodeAt(j);
+   const raw=await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+   if(raw.byteLength!==payload.count*28)throw Error('공동 3DGS 크기 오류');
+   refinedData=new Uint8Array(raw);
+ })();
+ return jointLoading;
+}
+function checkJointBackground(){
+ const fg=window.finalGround,payload=window.hw4JointRefined;
+ if(!refinedData || !fg || payload.calibration!==fg.calibration || payload.count!==fg.background_unchanged ||
+     payload.base!==fg.scene_sha256)throw Error('기존 장면과 배경의 캘리 또는 가우시안 구성이 다릅니다.');
+}
+function useOriginalJoint(err){
+ jointToggle.checked=false;jointToggle.disabled=true;
+ boundaryToggle.checked=false;boundaryToggle.disabled=true;preferredBoundary=false;
+ jointToggle.closest('label').title='개선본을 불러오지 못해 기존 공동 3DGS를 표시합니다.';
+ el('jointNotice').textContent='기존 공동 3DGS 사용 중 · 개선본 파일을 확인해 주세요.';
+ console.warn('기존 공동 3DGS 사용',err);
+}
+
+async function init(){
+ if(!gl)throw Error("WebGL 2 그래픽 가속을 사용할 수 없습니다.");
+ await Promise.all([boundaryToggle.checked?boundaryModel.prepare().catch(boundaryFallback):null,jointToggle.checked?getJointBackground().catch(useOriginalJoint):null,script("splat_shader.js"),script("playback_30.js"),script("world_road_delta.js"),script(sceneVariant==="original"?"full_scene_splats.js":"full_scene_no_sky.js"),
+  usePalm?script("palm_depth_patch.js"):null,
+  useRepeater?script("repeater_background.js"):null,
+  useJoint?script("palm_joint_patch.js"):null]);route=window.roadScene.route;
+ // Approximate the opacity of the samples represented by each retained splat.
+ sceneVertex=vert.replace("uniform vec3 eye;", "layout(location=4) in float firstVoxel;layout(location=6) in float addedVerge;uniform vec3 vergeOrigin;uniform vec2 keep;uniform int newStart;uniform float newOpacity;uniform bool preview;uniform vec3 eye;")
+   .replace("col=color;",`col=color;float footprint=1.;
+    if(preview){
+      vec3 cell=(floor(pos/4.)+.5)*4.-eye;
+      float range2=dot(cell,cell);
+      if(range2>48.*48.) col.a*=2.-col.a;
+      if(range2>96.*96.) col.a*=2.-col.a;
+      if(range2>160.*160.) col.a*=2.-col.a;
+       float p=mix(keep.x,keep.y,firstVoxel);
+       if(p<1.){
+         footprint=min(3.5,inversesqrt(max(.001,p)));
+         col.a=1.-pow(1.-col.a,1./max(.001,p*footprint));
+       }
+     }`)
+   .replace("if(p.z<0.4)", "if(addedVerge>.5 && vergeOrigin.z>.5) col.a*=1.-smoothstep(12.,16.,length(pos.xy-vergeOrigin.xy)); if(pos.z>.16 && gl_VertexID>=newStart)col.a*=newOpacity; if(p.z<0.4)")
+   .replace("conic=vec3(yy", "xx*=footprint;xy*=footprint;yy*=footprint;conic=vec3(yy");
+ // Same ordering and visibility on both panels. Only ground centres change.
+ const adjusted=sceneVertex.replace('uniform vec3 eye;', 'layout(location=5) in vec3 jointDelta;uniform float jointGain;uniform vec3 eye;')
+   .replace('vec3 p=axes*(pos-eye);','vec3 p=axes*(pos+jointDelta*jointGain-eye);');
+ gs=program(adjusted,frag);
+ gs.jointGain=gl.getUniformLocation(gs.program,'jointGain');
+ gs.preview=gl.getUniformLocation(gs.program,"preview");
+ gs.keep=gl.getUniformLocation(gs.program,"keep");
+ if(["continuous","road-continuous"].includes(query.get("gsTiming"))){
+  await script("gs_continuity.js");
+  drawContinuousSplats=makeContinuousSplats();
+ }
+ photo=program(`#version 300 es
+ layout(location=0) in vec2 uv; uniform vec2 corner,resolution;uniform float span,focal;uniform vec3 eye;uniform mat3 axes;out vec2 coord,groundXY;
+ void main(){groundXY=corner+uv*span;vec3 p=axes*(vec3(groundXY,0.)-eye);gl_Position=vec4(2.*focal*p.xy/resolution,p.z-.8,p.z);coord=(1.+256.*uv)/258.;}`,
+ `#version 300 es
+ precision highp float;uniform sampler2D sheet;uniform int regionCount;uniform vec4 regions[64];uniform float missing[64];
+ uniform sampler2D pillarSheet,oldSheet;uniform vec2 stampOrigin;uniform vec4 stampTile;uniform float stampStep,phase;
+ in vec2 coord,groundXY;out vec4 color;
+ uniform sampler2D foregroundMask;uniform float panelX,maskScale;
+ uniform vec3 roadRig;uniform bool limitOblique;uniform vec2 sideSupport;
+ ${vergeOverlapShader}
+ uniform sampler2D currentDelta,priorDelta;uniform vec4 currentPatch,priorPatch;
+ uniform int lineCount;uniform vec4 lines[64],laneBounds;
+ float laneWeight(){
+   if(lineCount==0 || any(lessThan(groundXY,laneBounds.xy)) || any(greaterThan(groundXY,laneBounds.zw)))return 0.;
+   float nearest=1.;
+   for(int i=0;i<lineCount;i++){
+     vec2 a=lines[i].xy,d=lines[i].zw-a;
+     vec2 q=groundXY-a-d*clamp(dot(groundXY-a,d)/max(dot(d,d),.00001),0.,1.);
+     nearest=min(nearest,dot(q,q));
+   }
+   return 1.-smoothstep(.14,.55,sqrt(nearest));
+ }
+ uniform sampler2D verifiedSheet;
+ uniform sampler2D ownershipTime;
+ ${adaptivePaintEnabled?`uniform sampler2D revisions, revisionPhotos;
+ uniform ivec4 revisionLayout;`:""}
+ uniform vec4 atlasShape;
+ uniform float autoTick;
+ uniform vec2 verifiedOrigin;
+ uniform vec4 verifiedAxes;
+ uniform float verifiedWeight,verifiedStep;
+ void main(){vec2 photoUV=coord;vec4 v=texture(sheet,coord);if(v.a<.999)discard;float fallback=0.,weights=0.,strength=0.;vec2 delta=vec2(0.);
+ for(int i=0;i<regionCount;i++){vec4 r=regions[i];float w=1.-smoothstep(.35,.95,distance(groundXY,r.xy));
+ fallback=max(fallback,missing[i]*w);delta+=r.zw*w;weights+=w;strength=max(strength,w);}
+ if(weights>0.){vec2 stepUV=delta*(strength/max(weights,.001))/(258.*.04);
+ vec2 margin=min(coord,1.-coord);float edge=smoothstep(0.,max(abs(stepUV.x),abs(stepUV.y))+.004,min(margin.x,margin.y));
+ vec2 q=coord+stepUV*edge;vec4 shifted=texture(sheet,q);if(shifted.a>=.999){v=shifted;photoUV=q;}}
+ // Estimate distance to the valid footprint, not distance to a tile's border.
+ // Adjacent opaque tiles keep full weight. Unsupported photo cutouts taper
+ // into the independently rendered ground instead of ending in a polygon.
+ vec2 pixelStep=1./vec2(textureSize(sheet,0));
+ vec2 grad=vec2(texture(sheet,coord+vec2(12.,0.)*pixelStep).a-texture(sheet,coord-vec2(12.,0.)*pixelStep).a,
+                texture(sheet,coord+vec2(0.,12.)*pixelStep).a-texture(sheet,coord-vec2(0.,12.)*pixelStep).a);
+ float edgeWeight=1.;
+ if(dot(grad,grad)>.01){
+   vec2 outward=-normalize(grad)*pixelStep;
+   edgeWeight=(1.+texture(sheet,coord+outward*2.).a+texture(sheet,coord+outward*5.).a+
+                 texture(sheet,coord+outward*9.).a+texture(sheet,coord+outward*14.).a)/5.;
+ }
+ float coverage=1.;
+ if(phase<1.){vec4 prior=texture(oldSheet,photoUV);
+   // Keep the registered stripe stationary; feather into the temporal blend on asphalt.
+   float incoming=mix(phase,1.,laneWeight());
+   if(prior.a>=.999){${query.get("roadCheck")==="no-history-color"?"":"v.rgb=mix(prior.rgb,v.rgb,incoming);"}}else coverage=incoming;
+ }
+ vec2 pixel=(groundXY-stampOrigin)/stampStep+.5;
+ if(fallback>0. && all(greaterThanEqual(pixel,vec2(.5))) && all(lessThanEqual(pixel,stampTile.zw-.5))){
+   vec4 stamp=texture(pillarSheet,(pixel+stampTile.xy)/vec2(textureSize(pillarSheet,0)));
+   float weight=fallback*stamp.a;
+   v.rgb=mix(v.rgb,stamp.rgb,weight);fallback*=1.-stamp.a;
+ }
+  // Address the correction on the world tile before any photo UV displacement.
+  vec2 tilePixel=coord*vec2(textureSize(sheet,0));
+  vec3 adjustment=texture(currentDelta,(tilePixel-currentPatch.xy)*currentPatch.zw).rgb;
+  if(phase<1.)adjustment=mix(texture(priorDelta,(tilePixel-priorPatch.xy)*priorPatch.zw).rgb,adjustment,phase);
+  v.rgb=clamp(v.rgb+adjustment/255.,0.,1.);
+  if(verifiedWeight>0.){
+    vec2 offset=groundXY-verifiedOrigin;
+    vec2 pixel=vec2(dot(offset,verifiedAxes.xy),dot(offset,verifiedAxes.zw))/verifiedStep+.5;
+    vec2 dims=vec2(textureSize(verifiedSheet,0));
+    if(all(greaterThanEqual(pixel,vec2(.5))) && all(lessThanEqual(pixel,dims-.5))){
+      vec4 mark=texture(verifiedSheet,pixel/dims);
+      v.rgb=mix(v.rgb,mark.rgb,mark.a*verifiedWeight);
+    }
+  }
+  ${autoPaintEnabled?`if(autoTick>=1.){
+    vec2 offset=groundXY-verifiedOrigin;
+    vec2 pixel=vec2(dot(offset,verifiedAxes.xy),dot(offset,verifiedAxes.zw))/verifiedStep+.5;
+    if(all(greaterThanEqual(pixel,vec2(.5))) && all(lessThanEqual(pixel,atlasShape.xy-.5))){
+      float page=floor(pixel.y/atlasShape.z);
+      vec2 tile=vec2(mod(page,atlasShape.w),floor(page/atlasShape.w));
+      vec2 src=tile*(vec2(atlasShape.x,atlasShape.z)+2.)+vec2(pixel.x,mod(pixel.y,atlasShape.z))+1.;
+      vec2 uv=src/vec2(textureSize(verifiedSheet,0));
+      float start=round(texture(ownershipTime,uv).r*255.);
+      vec4 mark=texture(verifiedSheet,uv);
+      if(start>0.)v.rgb=mix(v.rgb,mark.rgb,mark.a*clamp(autoTick-start,0.,1.));
+      ${adaptivePaintEnabled?`int block=int(floor(pixel.y/float(revisionLayout.z)));
+      for(int i=0;i<revisionLayout.w;i++){
+        ivec4 event=ivec4(texelFetch(revisions,ivec2(i,block),0));
+        if(event.z==0 || float(event.z)>=autoTick)break;
+        float x=pixel.x-float(event.x);
+        if(x<0. || x>=float(abs(event.y)))continue;
+        float confidence=1.;
+        if(event.y<0){
+          confidence=1.-smoothstep(float(event.z)+2.,float(event.z)+3.,autoTick);
+          if(start>0.)confidence*=1.-smoothstep(start,start+1.,autoTick);
+          if(confidence<=0.)continue;
+        }
+        int id=event.w;
+        vec2 origin=vec2((id%revisionLayout.x)*revisionLayout.y+1,(id/revisionLayout.x)*(revisionLayout.z+2)+1);
+        vec2 photoUV=(origin+vec2(x,mod(pixel.y,float(revisionLayout.z))))/vec2(textureSize(revisionPhotos,0));
+        vec4 revision=texture(revisionPhotos,photoUV);
+        v.rgb=mix(v.rgb,revision.rgb,confidence*revision.a*smoothstep(float(event.z),float(event.z)+1.,autoTick));
+      }`:""}
+    }
+  }`:""}
+  vec2 pixelPos=gl_FragCoord.xy-vec2(panelX,0.);
+  vec2 maskSize=vec2(textureSize(foregroundMask,0));
+  float foreground=maskScale==1.?texelFetch(foregroundMask,ivec2(pixelPos),0).a:
+    texture(foregroundMask,clamp(pixelPos*maskScale,vec2(.5),maskSize*maskScale-.5)/maskSize).a;
+  if(limitOblique){
+    vec2 deltaXY=groundXY-roadRig.xy;
+    float across=dot(deltaXY,vec2(cos(roadRig.z),-sin(roadRig.z)));
+    float confirmed=smoothstep(1./3.,2./3.,across<0.?sideSupport.x:sideSupport.y);
+    float sideWeight=confirmed*smoothstep(5.,12.,abs(across));
+    coverage*=mix(1.,edgeWeight,sideWeight)*(1.-sideWeight*smoothstep(10.,21.,length(deltaXY)));
+  }
+ color=vec4(resolveGrass(groundXY,v.rgb),(1.-fallback)*coverage*(1.-foreground));}`);
+ initMask();await Promise.all([loadLocalRoad(),script("fixed_calibration/joint_fit/links.js"),recordedVehicles?script("fixed_calibration/joint_fit/vehicle_handoffs.js"):null,setupRigSky(),setupObservedSky(true),setupCurrentBackdrop(),setupTrafficSwitch(),frontPaint?initFrontRoad():null]);gl.useProgram(photo.program);
+ if(recordedVehicles && recordedTrackHash){
+   try{
+     await script('fixed_calibration/joint_fit/vehicle_motion_data.js');
+     motionPanel.prepare(window.roadVehicleMotion,recordedFrames,drivePlayback,recordedTrackHash,recordedRigHash);
+     delete window.roadVehicleMotion;
+   }catch(e){
+     console.warn('차량 추정 자료 확인 실패',e);
+     el('motionBox').hidden=false;
+     el('motionBox').textContent='새 궤적을 확인할 수 없어 이전 차량 연결 결과를 표시합니다.';
+   }
+ }
+ if(recordedVehicles && recordedTrackHash && window.rigLinks.source_hash===recordedTrackHash)
+   recordedFrames=applyRigLinks(recordedFrames,window.rigLinks,recordedImageTracks);
+ if(recordedFrames){
+   const bodyTracks=new Map();
+   recordedFrames=recordedFrames.map((objects,index)=>stabilizeVehicleBodies(objects,bodyTracks,index));
+ }
+ setupHandoffReplay();
+ await initWorldRoad();
+ photo.verifiedWeight=gl.getUniformLocation(photo.program,"verifiedWeight");
+ photo.roadRig=gl.getUniformLocation(photo.program,"roadRig");
+ photo.limitOblique=gl.getUniformLocation(photo.program,"limitOblique");
+ photo.sideSupport=gl.getUniformLocation(photo.program,"sideSupport");
+ gl.uniform1i(gl.getUniformLocation(photo.program,"verifiedSheet"),8);
+ if(autoPaintEnabled){
+  await script("auto_paint.js");
+  const p=window.autoPaint;
+  for(const [unit,data,filter] of [[8,p.color,gl.LINEAR],[9,p.time,gl.NEAREST]]){
+   const im=new Image();im.src="data:image/png;base64,"+data;await im.decode();
+   gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+   for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,filter);
+   for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(gl.getUniformLocation(photo.program,"ownershipTime"),9);
+  photo.autoTick=gl.getUniformLocation(photo.program,"autoTick");
+  gl.uniform4f(gl.getUniformLocation(photo.program,"atlasShape"),p.width,p.height,p.page,p.across);
+  gl.uniform2fv(gl.getUniformLocation(photo.program,"verifiedOrigin"),p.origin);
+  gl.uniform4fv(gl.getUniformLocation(photo.program,"verifiedAxes"),p.axes);
+  gl.uniform1f(gl.getUniformLocation(photo.program,"verifiedStep"),p.step);
+  if(adaptivePaintEnabled){
+   await script(stablePaint?"stable_paint.js":"adaptive_paint.js");
+   const a=window.adaptivePaint, counts=new Int32Array(a.blocks);
+   for(const e of a.events)counts[e.block]++;
+   const columns=Math.max(1,...counts), entries=new Float32Array(a.blocks*columns*4);
+   counts.fill(0);
+   a.events.forEach((e,i)=>entries.set([e.left,e.provisional?-e.width:e.width,e.tick,i],4*(e.block*columns+counts[e.block]++)));
+   const im=new Image();im.src="data:image/png;base64,"+a.image;await im.decode();
+   for(const [unit,name,filter] of [[10,"revisions",gl.NEAREST],[11,"revisionPhotos",gl.LINEAR]]){
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    if(unit===10)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,columns,a.blocks,0,gl.RGBA,gl.FLOAT,entries);
+    else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+    for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,filter);
+    for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+    gl.uniform1i(gl.getUniformLocation(photo.program,name),unit);
+   }
+   gl.uniform4i(gl.getUniformLocation(photo.program,"revisionLayout"),a.across,a.tile,a.rows,columns);
+   gl.activeTexture(gl.TEXTURE0);
+  }
+ }
+ if(verifiedPaint){
+  await script("outer_paint_patch.js");
+  const p=window.outerPaint, image=new Image();
+  image.src="data:image/png;base64,"+p.data;
+  await image.decode();
+  gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  for(const filter of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,filter,gl.LINEAR);
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform2fv(gl.getUniformLocation(photo.program,"verifiedOrigin"),p.origin);
+  gl.uniform4fv(gl.getUniformLocation(photo.program,"verifiedAxes"),p.axes);
+  gl.uniform1f(gl.getUniformLocation(photo.program,"verifiedStep"),p.step);
+ }
+ for(const [name,unit] of [["currentDelta",4],["priorDelta",5]])gl.uniform1i(gl.getUniformLocation(photo.program,name),unit);
+ for(const name of ["currentPatch","priorPatch"])photo[name]=gl.getUniformLocation(photo.program,name);
+ photo.panelX=gl.getUniformLocation(photo.program,"panelX");
+ photo.grassFrame=gl.getUniformLocation(photo.program,"grassFrame");
+ gl.uniform1i(gl.getUniformLocation(photo.program,"grassImage"),6);
+ gl.uniform1i(gl.getUniformLocation(photo.program,"grassClock"),7);
+ gl.uniform1i(gl.getUniformLocation(photo.program,"foregroundMask"),3);
+ photo.maskScale=gl.getUniformLocation(photo.program,"maskScale");
+ photo.laneBounds=gl.getUniformLocation(photo.program,"laneBounds");
+ gl.uniform1i(photo.pillarSheet,1);gl.uniform1f(photo.stampStep,pillarOverlay?.step||1);
+ gl.uniform1i(photo.oldSheet,2);gl.activeTexture(gl.TEXTURE2);emptyTile=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,emptyTile);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+ if(pillarOverlay){
+  const image=new Image();image.src="data:image/png;base64,"+pillarOverlay.image;await image.decode();
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+ }else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.activeTexture(gl.TEXTURE0);
+ photoVAO=gl.createVertexArray();gl.bindVertexArray(photoVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,texcoords,gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+ if(fixedRig){
+  const dir="fixed_calibration/tracked_road/owned_mark/";
+  await Promise.all([script(dir+"patches.js"),script(dir+"layer.js")]);
+  drawOwnedMark=await makeOwnedMarkLayer();
+  await script("fixed_calibration/approved_priority/owned_mark/patches.js");
+  if(window.approvedOwnedMarks.length)drawApprovedMark=await makeOwnedMarkLayer(window.approvedOwnedMarks);
+  if(frontLock && !checkSurfaces && query.get("laneBoundary")==="1"){
+   await script("fixed_calibration/lane_boundary/patches.js");
+   drawLaneBoundary=await makeOwnedMarkLayer(window.laneBoundaryPatches);
+  }
+ }
+ const str=atob(window.roadScene.packed);delete window.roadScene.packed;
+ const zip=Uint8Array.from(str,c=>c.charCodeAt(0)),bytes=await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+ if(checkSurfaces){
+  await script("fixed_calibration/surface_checked/colors.js");
+  const compressed=Uint8Array.from(atob(window.surfaceColors),c=>c.charCodeAt(0));
+  const payload=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const records=new DataView(payload),packedScene=new Uint8Array(bytes);
+  if(payload.byteLength%7)throw Error("Invalid surface color records");
+  for(let j=0;j<payload.byteLength;j+=7){
+   const at=records.getUint32(j,true)*28+24;
+   if(at+3>=packedScene.length)throw Error("Surface point outside scene");
+   packedScene.set(new Uint8Array(payload,j+4,3),at);
+  }
+ }
+ if(usePalm)applyPalmDepthPatch(bytes);
+ if(useRepeater)applyPalmDepthPatch(bytes,repeaterBackground);
+ if(useJoint)applyPalmDepthPatch(bytes,palmJointPatch);
+ if(sceneVariant!=="original")await fixedSurface.registerFloor(bytes);
+ // All three versions keep the same route, calibration, camera and timeline.
+ // The first upgrade replaces the elevated range; the next fits both sides of the boundary.
+ const bgSize=window.finalGround.background_unchanged*28;
+ const background=new Uint8Array(bytes,0,bgSize);
+ const savedOriginal=background.slice();
+ if(jointToggle.checked){
+  try{await getJointBackground();checkJointBackground();background.set(refinedData)}
+  catch(err){useOriginalJoint(err)}
+ }
+ if(boundaryToggle.checked){
+   try{await boundaryModel.set(bytes,true)}catch(err){boundaryFallback(err)}
+ }
+ const gsData=gl.createBuffer(), voxelFlags=gl.createBuffer();
+ function rebuildSort(){
+  const xyz=new Float32Array(n*3),materials=new Uint8Array(n);
+  const floats=new Float32Array(bytes),rgba=new Uint8Array(bytes);
+  for(let i=0;i<n;i++){
+   xyz[i*3]=floats[i*7];xyz[i*3+1]=floats[i*7+1];xyz[i*3+2]=floats[i*7+2];
+   const k=i*28+24,r=rgba[k],g=rgba[k+1],b=rgba[k+2];
+   const paint=(r+g)*.5-b>14 || .299*r+.587*g+.114*b>150;
+   materials[i]=!rgba[k+3]?3:Math.abs(xyz[3*i+2])>.16?2:paint?1:0;
+  }
+  if(worker)worker.terminate();
+  const workerUrl=URL.createObjectURL(new Blob([sortSource,"\n(",useSpatialSort.toString(),")()"],{type:"text/javascript"}));
+  worker=new Worker(workerUrl);
+  URL.revokeObjectURL(workerUrl);
+  worker.onmessage=({data})=>{
+   gl.bindVertexArray(gsVAO);
+   if(data.firstInVoxel){
+    gl.bindBuffer(gl.ARRAY_BUFFER,voxelFlags);gl.bufferData(gl.ARRAY_BUFFER,data.firstInVoxel,gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(4);gl.vertexAttribPointer(4,1,gl.UNSIGNED_BYTE,false,0,0);return;
+   }
+   firstKeep=data.firstRate??1;repeatKeep=data.extraRate??1;
+   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,data.order,gl.DYNAMIC_DRAW);drawCount=data.order.length;sorted();
+  };
+  worker.postMessage({xyz,materials},[xyz.buffer,materials.buffer]);
+  updateVergeAvailability();
+  document.body.dataset.joint=boundaryModel.active?'boundary':jointToggle.checked?'refined':'original';
+ }
+ jointToggle.onchange=boundaryToggle.onchange=async e=>{
+  if(jointToggle.disabled)return;
+  jointToggle.disabled=boundaryToggle.disabled=true;
+  const requested=jointToggle.checked;
+  if(e.target===boundaryToggle)preferredBoundary=boundaryToggle.checked;
+  const nextBoundary=requested&&preferredBoundary&&!boundaryError;
+  boundaryToggle.checked=nextBoundary;
+  const resume=playing || playRequested;
+  stop();firstViewReady=false;
+  el('jointNotice').textContent='같은 시점으로 배경 전환 중…';
+  try{
+   if(requested){await getJointBackground();checkJointBackground()}
+   while(drawing||testing)await nextFrame();
+   sceneReady=false;
+   const hadBoundary=boundaryModel.active;
+   if(hadBoundary)await boundaryModel.set(bytes,false);
+   background.set(requested?refinedData:savedOriginal);
+   if(nextBoundary){
+     try{await boundaryModel.set(bytes,true)}catch(err){boundaryFallback(err)}
+   }
+   gl.bindVertexArray(gsVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gsData);
+   gl.bufferSubData(gl.ARRAY_BUFFER,0,hadBoundary||boundaryModel.active?new Uint8Array(bytes):background);
+   rebuildSort();
+   sceneReady=true;
+   await update();
+   jointToggle.disabled=false;
+   boundaryToggle.disabled=!requested||Boolean(boundaryError);
+   el('jointNotice').textContent=boundaryError;
+  }catch(err){
+   if(!sceneReady){fail(err);return}
+   useOriginalJoint(err);
+  }
+  firstViewReady=true;
+  if(resume||playRequested)startPlayback();
+ };
+
+ gsVAO=gl.createVertexArray();gl.bindVertexArray(gsVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gsData);gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
+ for(const [i,n,t,norm,offset] of [[0,3,gl.FLOAT,false,0],[1,3,gl.HALF_FLOAT,false,12],[2,3,gl.HALF_FLOAT,false,18],[3,4,gl.UNSIGNED_BYTE,true,24]]){
+  gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,t,norm,28,offset)}
+ indices=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+ const n=bytes.byteLength/28;
+ setupVergeAllocation(n);
+ if(n!==route[359][3])throw Error("가우시안 개수 불일치");
+ rebuildSort();
+ jointToggle.disabled=Boolean(el('jointNotice').textContent)&&!boundaryError;
+ boundaryToggle.disabled=!jointToggle.checked||Boolean(boundaryError);
+ sceneReady=true;await update();
+ firstViewReady=Boolean(document.body.dataset.rendered);if(playRequested&&firstViewReady)startPlayback()
+}
+init().catch(fail);
+
+if(query.has("pair")){
+  const style=document.createElement("style");
+  style.textContent="body,main{margin:0!important;padding:0!important;width:100%!important;max-width:none!important}main>:not(#stage){display:none!important}#stage{width:100%!important;max-width:none!important;margin:0!important;pointer-events:none}";
+  document.head.append(style);
+  window.addEventListener("message",async event=>{
+    const k=event.data?.calibrationFrame;
+    if(event.source!==parent || !Number.isInteger(k) || k<0 || k>=playFrames)return;
+    try{
+      while(!firstViewReady){if(el("state").textContent.includes("Chrome"))throw Error(el("state").textContent);await nextFrame()}
+      frame=playbackTime(k);await update();while(drawing)await nextFrame();
+      if(document.body.dataset.rendered!==String(frame))throw Error("Frame mismatch");
+      parent.postMessage({calibrationReady:k},"*");
+    }catch(e){parent.postMessage({calibrationError:String(e)},"*")}
+  });
+}
+</script></html>

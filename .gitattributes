@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# SHA-256 checks use the original calibration files byte for byte.
+/tesla_hw4/calibration/*.json -text whitespace=cr-at-eol
