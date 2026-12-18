@@ -1,4 +1,4 @@
-Animated preview for [HW4 Reality View](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ca8f233).
+Animated preview for [HW4 Reality View](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ea4f353).
 
 ### Credits
 
