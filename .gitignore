@@ -81,6 +81,7 @@
 !/src/evaluate_hw4_colmap_gaussians.py
 !/src/evaluate_hw4_near.py
 !/src/evaluate_hw4_stability.py
+!/src/export_hw4_continuity.py
 !/src/export_hw4_motion.py
 !/src/export_hw4_viewer_objects.py
 !/src/fit_hw4_gaussians.py
@@ -131,6 +132,7 @@
 !/src/hw4_temporal_road.py
 !/src/hw4_traffic_masks.py
 !/src/hw4_vehicle_appearance.py
+!/src/hw4_vehicle_continuity.py
 !/src/hw4_vehicle_motion.py
 !/src/hw4_world_photo_seams.py
 !/src/measure_drive_markings.py
@@ -259,6 +261,7 @@
 !/src/test_hw4_ego_dynamics.py
 !/src/test_hw4_near_vehicles.py
 !/src/test_hw4_stable_vehicles.py
+!/src/test_hw4_vehicle_continuity.py
 !/src/test_hw4_vehicle_motion.py
 !/src/test_hw4_vehicle_surfaces.py
 !/src/validate_hw4_next20_markings.py

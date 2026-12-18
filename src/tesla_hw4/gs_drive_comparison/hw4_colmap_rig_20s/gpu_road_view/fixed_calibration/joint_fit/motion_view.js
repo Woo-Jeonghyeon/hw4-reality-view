@@ -7,7 +7,31 @@ const motionPanel=(()=>{
   let inspector=null;
   let signals=null,lastSignal=-1;
   const hasDynamics=()=>!!frames?.dynamics;
-  const tracked=kind=>['near','stable','heading'].includes(kind);
+  names.continuity='짧은 미검출 연결';
+  const tracked=kind=>['continuity','near','stable','heading'].includes(kind);
+  function withPredictions(patch,db,near,clock){
+    if(patch.schema!==1||['source','rig','hybrid','fps'].some(key=>patch[key]!==db[key])||
+       patch.seq.length!==near.length||patch.frames.length!==near.length||
+       patch.seq.some((s,k)=>s!==db.seq[k]))throw Error('예측 시각 또는 카메라 불일치');
+    return near.map((base,k)=>{
+      const active=new Set(base.map(o=>o.id));
+      const extra=patch.frames[k].map(row=>{
+        const [id,ref,x,y,yaw,a,b,theta,rx,ry,score]=row;
+        const src=near[ref]?.find(o=>o.id===id);
+        if(row.length!==11||!row.every(Number.isFinite)||!Number.isInteger(ref)||ref>=k||
+           active.has(id)||!src||src.predicted||src.last!==db.seq[ref]||
+           db.seq[k]-src.last>4||score<0||score>1)throw Error('유효하지 않은 예측');
+        for(let n=ref+1;n<k;n++){
+          if(near[n].some(o=>o.id===id&&(!o.predicted||o.segment!==src.segment)))
+            throw Error('이전 관측 또는 차량 변경을 건너뛴 예측');
+        }
+        active.add(id);
+        return {...src,pose:[x,y,yaw],capturePose:hw4RegisterCapture([a,b,theta],k,clock),
+          relative:[rx,ry],predicted:true,event:'predict',gain:0,bridged:true};
+      });
+      return base.concat(extra);
+    });
+  }
   // An offline correction changes only front/back. Rotate the photo's
   // vehicle-local coordinates too so the same pixels stay on the same side.
   function reviewedHeadings(input,keys){
@@ -301,6 +325,7 @@ const motionPanel=(()=>{
     const value=selected();
     if(value==='legacy'||value==='raw'||!compare.checked||!by('vehicles').checked||
        compareFixed(m)||!['gs','smooth','surfaceRoad','laneRoad','laneFusion','rightRoad'].includes(by('mode').value))return null;
+    if(value==='continuity')return ['near','continuity'];
     if(value==='near')return ['stable','near'];
     if(value==='heading')return ['near','heading'];
     if(value==='stable')return ['dynamics','stable'];
@@ -314,18 +339,19 @@ const motionPanel=(()=>{
     by('photoStyle').textContent=by('simpleBodies').checked?'단순 차체 · 사진 끔':'사진 외형 · 미관측 면은 기본 재질';
     by('vehicleTrace').hidden=choice==='legacy'||tracked(choice)||!inspector;
     pick.disabled=!active||legacy;
-    const canCompare=!legacy&&active&&['heading','near','stable','dynamics','offline','causal'].includes(choice)&&
+    const canCompare=!legacy&&active&&(tracked(choice)||['dynamics','offline','causal'].includes(choice))&&
       !compareFixed(m)&&['gs','smooth','surfaceRoad','laneRoad','laneFusion','rightRoad'].includes(by('mode').value);
     compare.disabled=!canCompare;
     if(!canCompare)compare.checked=false;
     by('endMotionReview').hidden=!(compare.checked&&choice==='dynamics');
     if(!compare.checked||choice!=='dynamics')by('traceZoom').hidden=true;
-    by('motionCompareText').textContent=choice==='near'?'근거리 보정 전과 비교':choice==='heading'?'순차 추정과 비교':choice==='stable'?'기존 자차 동역학과 비교':choice==='dynamics'?'이전 순차 추정과 비교':choice==='offline'?'순차 추정과 비교':'기존 자동 추적과 비교';
-    predict.disabled=pick.disabled||!['heading','near','stable','dynamics','offline','causal'].includes(choice);
+    by('motionCompareText').textContent=choice==='continuity'?'차량 깜빡임 전후 비교':choice==='near'?'근거리 보정 전과 비교':choice==='heading'?'순차 추정과 비교':choice==='stable'?'기존 자차 동역학과 비교':choice==='dynamics'?'이전 순차 추정과 비교':choice==='offline'?'순차 추정과 비교':'기존 자동 추적과 비교';
+    predict.disabled=pick.disabled||!(tracked(choice)||['dynamics','offline','causal'].includes(choice));
     stableVehicleUI.sync(tracked(choice)&&active,compare.checked);
     by('handoffOn').disabled=choice!=='legacy'||legacy;
     by('motionHint').textContent=!active?'주변 차량 표시를 켜면 선택할 수 있어요.':legacy?'이전 궤적 연결을 비교하고 있어요.':
       {near:'같은 ID와 차체로 바퀴 접지점과 광각 가장자리의 위치를 보정해요.',heading:'이후 영상까지 참고해 후미등 후보를 확인해요. ID 표시를 켜면 화살표가 선택한 차의 앞머리를 가리켜요.',stable:'후방 YOLO26m, 나머지 5대 26n. 차체 확정 후 크기와 외형 유지',dynamics:'속도·헤딩·조향·가속도와 차량 관측을 함께 사용',raw:'이전 자동 추적기의 3D 관측만 표시',causal:'현재까지의 차량 관측으로 위치·속도·방향 추정',
+       continuity:predict.checked?'탐지가 비면 직전 궤적을 최대 0.11초 더 표시해요. 주황색 ID는 예측이에요.':'예측 표시를 켜면 연결한 차량이 보여요.',
        offline:'같은 ID의 이전·이후 관측을 함께 반영',legacy:'저장된 별도 연결 결과 포함'}[choice];
   }
   function prepare(data,raw,clock,hash,rig){
@@ -374,14 +400,20 @@ const motionPanel=(()=>{
         frames.heading=reviewedHeadings(near,db.reverseOffline);
         frames.near=near;
         pick.prepend(new Option(names.near+' · 순차 추정','near'),new Option(names.heading+' · 검토용','heading'));
+        if(window.hw4Continuity){
+          frames.continuity=withPredictions(window.hw4Continuity,db,near,clock);
+          pick.prepend(new Option(names.continuity+' · 순차 추정','continuity'));
+          by('continuityJump').hidden=false;
+        }
       }catch(error){console.warn('근거리 자료 확인 필요',error)}
       delete window.hw4NearVehicles;
+      delete window.hw4Continuity;
     }
     inspector=diagnostics(base,recordedImageTracks);
     by('motionBox').hidden=false;
     const q=new URLSearchParams(location.search);
     const requested=q.get('motion');
-    pick.value=Object.hasOwn(frames,requested)||requested==='legacy'?requested:frames.near?'near':frames.stable?'stable':hasDynamics()?'dynamics':'causal';
+    pick.value=Object.hasOwn(frames,requested)||requested==='legacy'?requested:frames.continuity?'continuity':frames.near?'near':frames.stable?'stable':hasDynamics()?'dynamics':'causal';
     if(frames.stable){
       const demo=by('photoTruck');
       demo.hidden=false;
@@ -406,7 +438,10 @@ const motionPanel=(()=>{
     }
     compare.checked=q.get('motionPair')==='on';
     predict.checked=q.get('predict')!=='off';
-    for(const control of [pick,compare,predict])control.onchange=()=>{sync(mode);update()};
+    for(const control of [pick,compare,predict])control.onchange=()=>{
+      if(control===compare&&compare.checked&&selected()==='continuity')predict.checked=true;
+      sync(mode);update();
+    };
     sync(mode);
   }
   function renderTraffic(c,k,index,offset,m){
@@ -436,8 +471,8 @@ const motionPanel=(()=>{
       by('motionStatus').textContent='';
       return false;
     }
-    by('gsLabel').textContent=names[pair[0]];
-    by('photoLabel').textContent=names[pair[1]];
+    by('gsLabel').textContent=pair[1]==='continuity'?'연결 전 · 기존 추적':names[pair[0]];
+    by('photoLabel').textContent=pair[1]==='continuity'?'연결 후 · '+(predict.checked?'짧은 미검출 예측':'예측 표시 꺼짐'):names[pair[1]];
     by('gsLabel').hidden=by('photoLabel').hidden=false;
     return true;
   }

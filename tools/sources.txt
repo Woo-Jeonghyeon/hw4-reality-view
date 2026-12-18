@@ -73,6 +73,7 @@ compare_hw4_vehicle_replays.py
 evaluate_hw4_colmap_gaussians.py
 evaluate_hw4_near.py
 evaluate_hw4_stability.py
+export_hw4_continuity.py
 export_hw4_motion.py
 export_hw4_viewer_objects.py
 fit_hw4_gaussians.py
@@ -123,6 +124,7 @@ hw4_stable_vehicles.py
 hw4_temporal_road.py
 hw4_traffic_masks.py
 hw4_vehicle_appearance.py
+hw4_vehicle_continuity.py
 hw4_vehicle_motion.py
 hw4_world_photo_seams.py
 measure_drive_markings.py
@@ -248,6 +250,7 @@ test_hw4_detection_audit.py
 test_hw4_ego_dynamics.py
 test_hw4_near_vehicles.py
 test_hw4_stable_vehicles.py
+test_hw4_vehicle_continuity.py
 test_hw4_vehicle_motion.py
 test_hw4_vehicle_surfaces.py
 validate_hw4_next20_markings.py

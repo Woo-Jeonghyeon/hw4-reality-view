@@ -11,6 +11,7 @@ const stableVehicleUI=(()=>{
     bar.hidden=true;
     bar.innerHTML=`<div class="stableExamples">
       <strong>차량 추적 검토</strong>
+      <button id="continuityJump" type="button" data-tick="492" data-focus="602" hidden>16.40초 · 깜빡임 전후</button>
       <button type="button" data-tick="37" data-focus="31">1.23초 · 픽업</button>
       <button type="button" data-tick="195" data-focus="233">6.50초 · 카메라 전환</button>
       <button type="button" data-tick="241" data-focus="330" data-back="1">8.03초 · 후방 진입</button>
@@ -44,11 +45,14 @@ const stableVehicleUI=(()=>{
       labels.checked=true;
       const mode=by('motionMode');
       const available=value=>!!mode.querySelector('[value="'+value+'"]');
-      if(b.dataset.axis&&available('heading')){
+      if(b.id==='continuityJump'&&available('continuity')){
+        mode.value='continuity';
+      }else if(b.dataset.axis&&available('heading')){
         mode.value='heading';
         by('sourceCamera').value='left_pillar';
-      }else if(available('near')&&(mode.value!=='stable'||b.dataset.tick==='241'))mode.value='near';
-      else mode.value='stable';
+      }else if(mode.value!=='continuity'){
+        mode.value=available('near')&&(mode.value!=='stable'||b.dataset.tick==='241')?'near':'stable';
+      }
       by('motionCompare').checked=true;
       by('sourceCamera').dispatchEvent(new Event('change',{bubbles:true}));
       at(playbackTime(+b.dataset.tick));
@@ -132,13 +136,15 @@ const stableVehicleUI=(()=>{
     return focus;
   }
   function draw(c,k,index,offset,objects){
-    const focus=describe(objects,k);
+    const focus=!offset&&by('motionCompare').checked?
+      (preferred?objects.find(o=>String(o.id)===preferred):null):describe(objects,k);
     if(!labels?.checked||!objects.length||bar.hidden)return;
     const used=[];
     overlay.save();
     overlay.font='bold 12px "Malgun Gothic", sans-serif';
     overlay.textAlign='left';overlay.textBaseline='alphabetic';
-    const sorted=[...objects].sort((a,b)=>Number(b===focus)-Number(a===focus)||a.id-b.id);
+    const sorted=[...objects].sort((a,b)=>Number(b===focus)-Number(a===focus)||
+      Number(!!b.bridged)-Number(!!a.bridged)||a.id-b.id);
     for(const o of sorted){
       const p=world(o.pose[0],o.pose[1],o.body.size[2],index).map((v,i)=>v-c.eye[i]);
       const depth=dot(p,c.f);

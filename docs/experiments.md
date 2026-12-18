@@ -103,6 +103,23 @@ The position metric measures the pixel distance between the bottom center of a d
 
 The default estimator processes observations in time order. **Offline front/rear check** looks across multiple frames for repeated red taillight candidates at the same end of each vehicle. If the track faces backward, the check reverses its heading across the entire track. Enable IDs to see arrows pointing toward the estimated front. This diagnostic has not been validated for driving decisions.
 
+### Bridge brief gaps in vehicle visibility
+
+After exporting the near-range replay, run these commands in `src/` with the same local inputs and the six-view detector montage.
+
+```powershell
+python -B -m unittest -q test_hw4_vehicle_continuity
+python -B export_hw4_continuity.py
+```
+
+The [continuity layer](../src/hw4_vehicle_continuity.py) predicts a missing vehicle from its last measured world position, speed and heading. It compensates for ego motion at exposure and display time. The original track supplies the ID, dimensions and appearance. Predictions never update the motion history. During longer gaps, the current image must resemble the last observed patch near its projected position. A single clipped box cannot start a new prediction. Occupied footprints take priority over extra predictions.
+
+The [exporter](../src/export_hw4_continuity.py) writes sparse additions to `continuity_vehicle_data.js` locally. The viewer defaults to this mode when the matching data is present. Select **16.40초 · 깜빡임 전후** to inspect the same instant with and without the added predictions. The left pillar view also shows the original image. Orange IDs mark predicted poses.
+
+Across all six cameras, there were 450 internal gaps between appearances of the same ID and segment. The forward pass fully bridged 233 of them, including 171 of 220 original one-frame gaps. It shortened another 106. The count includes off-screen tracks. The 6,873 existing vehicle records remain unchanged. Of 1,130 additional vehicle-frame predictions, 632 followed the last appearance of their track without another same-segment observation in the clip. Those positions remain unverified. The new extension expires within four source ticks (111 ms). The earlier handoff logic remains separate.
+
+The evaluation reads later observations only after export rows have been computed. Reappearance under the same ID measures display continuity. It cannot verify physical identity or 3D accuracy.
+
 ## Compare vehicle trajectories
 
 The [motion estimator](../src/hw4_vehicle_motion.py) processes observations with a shared 3D ID in world coordinates. It ignores box edges clipped by the image boundary and uses wheel contact points when it can distinguish the front and rear wheels. It keeps exposure time separate from display time.
