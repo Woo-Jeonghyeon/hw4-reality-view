@@ -3,16 +3,16 @@
 By [Woo-Jeonghyeon](https://github.com/Woo-Jeonghyeon)
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ca8f233/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/501509b5d67fc2c6480d726d599a04d0c816aaa8/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ea4f353/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/b3f525c67a7a740f96e282bf6b57f60ed9cc6d73/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ca8f233/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ca8f233">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ea4f353/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ea4f353">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
 </p>
 
 Six synchronized Tesla HW4 cameras capture a drive. This project reconstructs the road and static background with **3D Gaussian Splatting and camera textures**, then places tracked vehicles in an elevated chase view.
 
-The preview loops from 4.5 to 10.5 seconds. The [full replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ca8f233/hw4-reality-view.mp4) shows the entire drive segment, including gaps at the opening intersection. The viewer plays a precomputed scene at 30 fps. This independent research project has no affiliation with Tesla.
+The preview loops from 4.5 to 10.5 seconds. The [full replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ea4f353/hw4-reality-view.mp4) shows the entire drive segment. At 16.40 s, the dark car on the left stays visible through a missed detection. [How the viewer bridges brief gaps](docs/experiments.md#bridge-brief-gaps-in-vehicle-visibility). The viewer plays a precomputed scene at 30 fps. This independent research project has no affiliation with Tesla.
 
 ## Quick start
 
