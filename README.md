@@ -3,16 +3,18 @@
 By [Woo-Jeonghyeon](https://github.com/Woo-Jeonghyeon)
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ea4f353/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/b3f525c67a7a740f96e282bf6b57f60ed9cc6d73/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-631d027/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/9412d59a368635b993b438636d80ffeb90c5f470/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ea4f353/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ea4f353">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-631d027/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-631d027">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
 </p>
 
-Six synchronized Tesla HW4 cameras capture a drive. This project reconstructs the road and static background with **3D Gaussian Splatting and camera textures**, then places tracked vehicles in an elevated chase view.
+This project turns footage from six Tesla HW4 cameras into an elevated chase view. **3D Gaussian Splatting and camera textures** reconstruct the road and static scenery. A separate tracker aligns camera exposures, estimates how vehicles move and keeps each vehicle’s dimensions fixed as it passes between cameras.
 
-The preview loops from 4.5 to 10.5 seconds. The [full replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-ea4f353/hw4-reality-view.mp4) shows the entire drive segment. At 16.40 s, the dark car on the left stays visible through a missed detection. [How the viewer bridges brief gaps](docs/experiments.md#bridge-brief-gaps-in-vehicle-visibility). The viewer plays a precomputed scene at 30 fps. This independent research project has no affiliation with Tesla.
+The preview loops from 4.5 to 10.5 seconds. In the [full replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-631d027/hw4-reality-view.mp4), watch the dark vehicle on the left at **14.83 s**. The tracker keeps it visible through a brief gap between the front and left pillar cameras. Across all six views, internal gaps fell from 217 to 90. [See how we tested continuity and position error](docs/experiments.md#align-vehicle-exposures-and-review-handoffs).
+
+The viewer plays a precomputed scene at 30 fps. This independent research project has no affiliation with Tesla.
 
 ## Quick start
 
