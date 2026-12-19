@@ -8,7 +8,9 @@ const motionPanel=(()=>{
   let signals=null,lastSignal=-1;
   const hasDynamics=()=>!!frames?.dynamics;
   names.continuity='짧은 미검출 연결';
-  const tracked=kind=>['continuity','near','stable','heading'].includes(kind);
+  names.aligned='카메라 시각·궤적 보정';
+  names.stationary='정지 차량 검토';
+  const tracked=kind=>['aligned','stationary','continuity','near','stable','heading'].includes(kind);
   function withPredictions(patch,db,near,clock){
     if(patch.schema!==1||['source','rig','hybrid','fps'].some(key=>patch[key]!==db[key])||
        patch.seq.length!==near.length||patch.frames.length!==near.length||
@@ -325,6 +327,8 @@ const motionPanel=(()=>{
     const value=selected();
     if(value==='legacy'||value==='raw'||!compare.checked||!by('vehicles').checked||
        compareFixed(m)||!['gs','smooth','surfaceRoad','laneRoad','laneFusion','rightRoad'].includes(by('mode').value))return null;
+    if(value==='stationary')return ['aligned','stationary'];
+    if(value==='aligned')return ['continuity','aligned'];
     if(value==='continuity')return ['near','continuity'];
     if(value==='near')return ['stable','near'];
     if(value==='heading')return ['near','heading'];
@@ -345,12 +349,15 @@ const motionPanel=(()=>{
     if(!canCompare)compare.checked=false;
     by('endMotionReview').hidden=!(compare.checked&&choice==='dynamics');
     if(!compare.checked||choice!=='dynamics')by('traceZoom').hidden=true;
-    by('motionCompareText').textContent=choice==='continuity'?'차량 깜빡임 전후 비교':choice==='near'?'근거리 보정 전과 비교':choice==='heading'?'순차 추정과 비교':choice==='stable'?'기존 자차 동역학과 비교':choice==='dynamics'?'이전 순차 추정과 비교':choice==='offline'?'순차 추정과 비교':'기존 자동 추적과 비교';
+    by('motionCompareText').textContent=choice==='aligned'?'기존 차량 추적과 비교':
+      choice==='stationary'?'순차 추적과 비교':choice==='continuity'?'차량 깜빡임 전후 비교':choice==='near'?'근거리 보정 전과 비교':choice==='heading'?'순차 추정과 비교':choice==='stable'?'기존 자차 동역학과 비교':choice==='dynamics'?'이전 순차 추정과 비교':choice==='offline'?'순차 추정과 비교':'기존 자동 추적과 비교';
     predict.disabled=pick.disabled||!(tracked(choice)||['dynamics','offline','causal'].includes(choice));
     stableVehicleUI.sync(tracked(choice)&&active,compare.checked);
     by('handoffOn').disabled=choice!=='legacy'||legacy;
     by('motionHint').textContent=!active?'주변 차량 표시를 켜면 선택할 수 있어요.':legacy?'이전 궤적 연결을 비교하고 있어요.':
       {near:'같은 ID와 차체로 바퀴 접지점과 광각 가장자리의 위치를 보정해요.',heading:'이후 영상까지 참고해 후미등 후보를 확인해요. ID 표시를 켜면 화살표가 선택한 차의 앞머리를 가리켜요.',stable:'후방 YOLO26m, 나머지 5대 26n. 차체 확정 후 크기와 외형 유지',dynamics:'속도·헤딩·조향·가속도와 차량 관측을 함께 사용',raw:'이전 자동 추적기의 3D 관측만 표시',causal:'현재까지의 차량 관측으로 위치·속도·방향 추정',
+       aligned:predict.checked?'시각을 맞춘 6개 카메라 · 3D 위치가 잠깐 끊기면 최대 0.17초 예측해요.':'새로 관측한 3D 위치만 표시해요.',
+       stationary:'이후 관측까지 사용한 별도 검토예요. 정지 가설이 채택된 차만 위치와 방향이 고정돼요.',
        continuity:predict.checked?'탐지가 비면 직전 궤적을 최대 0.11초 더 표시해요. 주황색 ID는 예측이에요.':'예측 표시를 켜면 연결한 차량이 보여요.',
        offline:'같은 ID의 이전·이후 관측을 함께 반영',legacy:'저장된 별도 연결 결과 포함'}[choice];
   }
@@ -409,11 +416,23 @@ const motionPanel=(()=>{
       delete window.hw4NearVehicles;
       delete window.hw4Continuity;
     }
+    if(frames.continuity&&window.hw4AlignedVehicles){
+      try{
+        alignedReview.prepare(window.hw4AlignedVehicles,clock,rig,hash,raw,frames);
+        if(frames.stationary)pick.prepend(new Option(names.stationary+' · 오프라인','stationary'));
+        pick.prepend(new Option(names.aligned+' · 순차 추적','aligned'));
+      }catch(error){
+        console.error('시각 보정 자료를 확인하세요.',error);
+        delete frames.aligned;delete frames.stationary;
+        by('motionBox').insertAdjacentText('afterbegin','시각 보정 자료 불일치 · 이전 추적으로 열었어요.');
+      }
+      delete window.hw4AlignedVehicles;
+    }
     inspector=diagnostics(base,recordedImageTracks);
     by('motionBox').hidden=false;
     const q=new URLSearchParams(location.search);
     const requested=q.get('motion');
-    pick.value=Object.hasOwn(frames,requested)||requested==='legacy'?requested:frames.continuity?'continuity':frames.near?'near':frames.stable?'stable':hasDynamics()?'dynamics':'causal';
+    pick.value=Object.hasOwn(frames,requested)||requested==='legacy'?requested:frames.aligned?'aligned':frames.continuity?'continuity':frames.near?'near':frames.stable?'stable':hasDynamics()?'dynamics':'causal';
     if(frames.stable){
       const demo=by('photoTruck');
       demo.hidden=false;
@@ -439,7 +458,8 @@ const motionPanel=(()=>{
     compare.checked=q.get('motionPair')==='on';
     predict.checked=q.get('predict')!=='off';
     for(const control of [pick,compare,predict])control.onchange=()=>{
-      if(control===compare&&compare.checked&&selected()==='continuity')predict.checked=true;
+      if(control===pick)stableVehicleUI.focusNearest();
+      if(control===compare&&compare.checked&&['continuity','aligned'].includes(selected()))predict.checked=true;
       sync(mode);update();
     };
     sync(mode);
@@ -471,8 +491,10 @@ const motionPanel=(()=>{
       by('motionStatus').textContent='';
       return false;
     }
-    by('gsLabel').textContent=pair[1]==='continuity'?'연결 전 · 기존 추적':names[pair[0]];
-    by('photoLabel').textContent=pair[1]==='continuity'?'연결 후 · '+(predict.checked?'짧은 미검출 예측':'예측 표시 꺼짐'):names[pair[1]];
+    by('gsLabel').textContent=pair[1]==='aligned'?'이전 · 짧은 미검출 연결':
+      pair[1]==='stationary'?'순차 추적 · 현재까지 관측':pair[1]==='continuity'?'연결 전 · 기존 추적':names[pair[0]];
+    by('photoLabel').textContent=pair[1]==='aligned'?'현재 · 카메라 시각과 궤적 보정':
+      pair[1]==='stationary'?'오프라인 · 정지 가설 검토':pair[1]==='continuity'?'연결 후 · '+(predict.checked?'짧은 미검출 예측':'예측 표시 꺼짐'):names[pair[1]];
     by('gsLabel').hidden=by('photoLabel').hidden=false;
     return true;
   }

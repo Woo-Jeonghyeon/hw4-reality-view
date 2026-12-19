@@ -71,6 +71,7 @@
 !/src/.orbit-review/rigfit/seeds.py
 !/src/.orbit-review/rigfit/splat.cu
 !/src/.orbit-review/rigfit/tri.py
+!/src/audit_hw4_aligned.py
 !/src/calibrate_hw4_road.py
 !/src/chase_car.py
 !/src/check_hw4_road_pixels.py
@@ -81,6 +82,7 @@
 !/src/evaluate_hw4_colmap_gaussians.py
 !/src/evaluate_hw4_near.py
 !/src/evaluate_hw4_stability.py
+!/src/export_hw4_aligned.py
 !/src/export_hw4_continuity.py
 !/src/export_hw4_motion.py
 !/src/export_hw4_viewer_objects.py
@@ -92,6 +94,7 @@
 !/src/gs_drive_inputs.py
 !/src/hw4_approved_road.py
 !/src/hw4_auto_paint.py
+!/src/hw4_camera_clock.py
 !/src/hw4_colmap_gaussians.py
 !/src/hw4_colmap_rig.py
 !/src/hw4_detection_audit.py
@@ -129,8 +132,13 @@
 !/src/hw4_sfm_trajectory.py
 !/src/hw4_sky_scene.py
 !/src/hw4_stable_vehicles.py
+!/src/hw4_stationary_fit.py
 !/src/hw4_temporal_road.py
+!/src/hw4_track_links.py
+!/src/hw4_track_visibility.py
 !/src/hw4_traffic_masks.py
+!/src/hw4_trajectory.py
+!/src/hw4_tyre_contact.py
 !/src/hw4_vehicle_appearance.py
 !/src/hw4_vehicle_continuity.py
 !/src/hw4_vehicle_motion.py
@@ -163,10 +171,12 @@
 !/src/smoke.py
 !/src/splat_depth.py
 !/src/stabilize_hw4_vertical.py
+!/src/stress_hw4_tracking.py
 !/src/tesla_hw4/calibration/fixed_20s.json
 !/src/tesla_hw4/calibration/rig_20s_models.json
 !/src/tesla_hw4/calibration/road_approved_20s.json
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/camera_backdrop_layer.js
+!/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/aligned_view.js
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/boundary_model.js
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/detection_review.css
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/detection_review.js
@@ -257,6 +267,8 @@
 !/src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_local_road.mjs
 !/src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_overlap_native.py
 !/src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_surface.mjs
+!/src/test_hw4_aligned.py
+!/src/test_hw4_camera_clock.py
 !/src/test_hw4_detection_audit.py
 !/src/test_hw4_ego_dynamics.py
 !/src/test_hw4_near_vehicles.py

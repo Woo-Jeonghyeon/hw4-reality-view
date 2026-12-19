@@ -63,6 +63,7 @@
 .orbit-review/rigfit/seeds.py
 .orbit-review/rigfit/splat.cu
 .orbit-review/rigfit/tri.py
+audit_hw4_aligned.py
 calibrate_hw4_road.py
 chase_car.py
 check_hw4_road_pixels.py
@@ -73,6 +74,7 @@ compare_hw4_vehicle_replays.py
 evaluate_hw4_colmap_gaussians.py
 evaluate_hw4_near.py
 evaluate_hw4_stability.py
+export_hw4_aligned.py
 export_hw4_continuity.py
 export_hw4_motion.py
 export_hw4_viewer_objects.py
@@ -84,6 +86,7 @@ gaussian_view.py
 gs_drive_inputs.py
 hw4_approved_road.py
 hw4_auto_paint.py
+hw4_camera_clock.py
 hw4_colmap_gaussians.py
 hw4_colmap_rig.py
 hw4_detection_audit.py
@@ -121,8 +124,13 @@ hw4_selective_density.py
 hw4_sfm_trajectory.py
 hw4_sky_scene.py
 hw4_stable_vehicles.py
+hw4_stationary_fit.py
 hw4_temporal_road.py
+hw4_track_links.py
+hw4_track_visibility.py
 hw4_traffic_masks.py
+hw4_trajectory.py
+hw4_tyre_contact.py
 hw4_vehicle_appearance.py
 hw4_vehicle_continuity.py
 hw4_vehicle_motion.py
@@ -152,10 +160,12 @@ road_side_alignment.py
 road_surface_photos.py
 splat_depth.py
 stabilize_hw4_vertical.py
+stress_hw4_tracking.py
 tesla_hw4/calibration/fixed_20s.json
 tesla_hw4/calibration/rig_20s_models.json
 tesla_hw4/calibration/road_approved_20s.json
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/camera_backdrop_layer.js
+tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/aligned_view.js
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/boundary_model.js
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/detection_review.css
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/detection_review.js
@@ -246,6 +256,8 @@ tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_lane_view.mjs
 tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_local_road.mjs
 tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_overlap_native.py
 tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_surface.mjs
+test_hw4_aligned.py
+test_hw4_camera_clock.py
 test_hw4_detection_audit.py
 test_hw4_ego_dynamics.py
 test_hw4_near_vehicles.py

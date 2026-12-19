@@ -11,7 +11,7 @@ Before running the research commands below, switch to the source directory with 
 | Setting | Value for this experiment |
 |---|---|
 | Virtual camera | Elevated rear view, 640 × 360 |
-| Input timing | Six cameras aligned to a common 36 Hz frame counter |
+| Input timing | 36 Hz front reference with measured per-camera offsets for vehicle tracking |
 | Playback | 20 seconds at 30 Hz, with 600 timestamps mapped to source frames 372–1090 |
 | Ego vehicle | Displayed 42 cm to the left of the reference position |
 
@@ -114,11 +114,98 @@ python -B export_hw4_continuity.py
 
 The [continuity layer](../src/hw4_vehicle_continuity.py) predicts a missing vehicle from its last measured world position, speed and heading. It compensates for ego motion at exposure and display time. The original track supplies the ID, dimensions and appearance. Predictions never update the motion history. During longer gaps, the current image must resemble the last observed patch near its projected position. A single clipped box cannot start a new prediction. Occupied footprints take priority over extra predictions.
 
-The [exporter](../src/export_hw4_continuity.py) writes sparse additions to `continuity_vehicle_data.js` locally. The viewer defaults to this mode when the matching data is present. Select **16.40초 · 깜빡임 전후** to inspect the same instant with and without the added predictions. The left pillar view also shows the original image. Orange IDs mark predicted poses.
+The [exporter](../src/export_hw4_continuity.py) writes sparse additions to `continuity_vehicle_data.js` locally. This is the previous baseline. Select it in the vehicle menu and use **16.40초 · 깜빡임 전후** to inspect the same instant with and without the added predictions. The left pillar view also shows the original image. Orange IDs mark predicted poses.
 
 Across all six cameras, there were 450 internal gaps between appearances of the same ID and segment. The forward pass fully bridged 233 of them, including 171 of 220 original one-frame gaps. It shortened another 106. The count includes off-screen tracks. The 6,873 existing vehicle records remain unchanged. Of 1,130 additional vehicle-frame predictions, 632 followed the last appearance of their track without another same-segment observation in the clip. Those positions remain unverified. The new extension expires within four source ticks (111 ms). The earlier handoff logic remains separate.
 
 The evaluation reads later observations only after export rows have been computed. Reappearance under the same ID measures display continuity. It cannot verify physical identity or 3D accuracy.
+
+### Align vehicle exposures and review handoffs
+
+The current replay uses the same camera calibration, 640 × 360 chase view, joint Gaussian background and road textures as [the previous release](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-ea4f353). Only the vehicle pipeline changes. The detector produces separate instance masks in 640 × 416 camera images. It uses YOLO26m-seg at the rear and YOLO26n-seg for the other five views.
+
+1. [Estimate the camera clocks](../src/hw4_camera_clock.py) from chassis rotation before the replay. For reference stamp `s`, read `s` for the front and pillars, `s-1` for the two repeaters and `s+17` for the rear in this recording. Five disjoint windows in the replay agreed on the rear shift. Its rotation correlation increased from 0.18 to 0.89. These offsets describe the recorded counters. They cannot establish hardware latency or transfer to an unrelated recording.
+2. [Match visible silhouettes](../src/hw4_track_links.py) to predicted bodies. A camera can leave an observation unmatched. Concurrent masks in one camera provide evidence that two nearby IDs belong to different cars. A clipped mask may confirm visibility without changing depth. Body dimensions stay fixed within a segment.
+3. [Estimate world motion](../src/hw4_trajectory.py) with ego compensation, directional process noise and a soft lateral velocity constraint. When the lower contour has at least three plausible peaks, [check the tyre edges](../src/hw4_tyre_contact.py) against local contrast and projected axle spacing. A full silhouette provides a bearing constraint when the axle is unavailable.
+4. [Bridge brief gaps](../src/hw4_track_visibility.py) from the most recent measured state. Motion alone lasts up to two input ticks. An unclaimed mask, image correlation or a verified camera seam can support up to six ticks (167 ms). A prediction never advances its own observation time. Check for overlap at both capture and presentation time.
+5. The optional [stationary review](../src/hw4_stationary_fit.py) fits one fixed world pose to repeated observations of a candidate vehicle. It can use later frames. Selecting this layer leaves the forward estimate unchanged.
+
+#### Local replay
+
+Build the previous continuity experiment first. The following commands also require the original camera sequence tables and pre-roll starting at stamp 32, the local detector weights, telemetry and the reconstructed scene. Choose the DirectML adapter for the local GPU. All caches and exports below stay local.
+
+```powershell
+$work = '.orbit-review/vehicle_stability/aligned'
+$view = 'tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view'
+python -B -m unittest -q test_hw4_camera_clock test_hw4_aligned
+python -B hw4_camera_clock.py --save "$work/clock.json"
+python -B export_hw4_aligned.py --device 1 --clock "$work/clock.json" --cache "$work/drive.gz" --audit "$work/main.json.gz" --output "$view/fixed_calibration/joint_fit/aligned_vehicle_data.js"
+python -B audit_hw4_aligned.py --audit "$work/main.json.gz" --cache "$work/drive.gz" --save "$work/main.json"
+```
+
+Open `joint_fit.html` and select **14.83초 · 끊김** or **16.03초 · 중복**. The left panel uses the previous trajectory and the right panel uses aligned exposures. Each run assigns its own IDs. The timeline distinguishes measured 3D poses, image-supported predictions, motion or seam holds, and gaps. Select **현재 구간 ¼배속 반복** to inspect the surrounding frames in sequence. Disable predictions to check where direct 3D measurement ends. The viewer can also show a source camera beside both virtual renders.
+
+#### Vehicle validation
+
+The [audit](../src/audit_hw4_aligned.py) counts all six cameras, including vehicles outside the visible chase view. The baseline is the previous published replay with its short prediction layer enabled. The two runs have different track segments (435 and 352) and different numbers of measured body poses (6,742 and 6,384). The matched checks below reduce that selection bias.
+
+| Measure over 20 seconds | Previous | Aligned |
+|---|---:|---:|
+| Internal gaps in displayed track segments | 217 | 90 |
+| Missing vehicle-frames inside those gaps | 524 | 190 |
+| Gaps lasting one output frame | 80 | 47 |
+| ID changes on 3,663 common optical flow matches | 79 | 27 |
+| 95th percentile of position jumps on return, m | 0.614 | 0.422 |
+| 95th percentile of absolute lateral travel in 0.2 s, m | 1.296 | 0.859 |
+| Median near-range forecast residual, px | 7.61 | 8.42 |
+| 95th percentile of near-range forecast residual, px | 46.21 | 26.41 |
+
+- **Matched intervals.** The front and both pillars retain the same exposures in both runs. For each pair of track segments, group common measured endpoints separated by at least one intervening frame and at most seven source ticks. Of 198 intervals, 108 stayed continuous in both runs, 48 gained continuity, 12 lost it and 30 had gaps in both. There were 131 vs 62 missing positions among 348 intermediate samples.
+- **Image correspondence.** Forward and backward optical flow supplies mutually consistent mask matches without consulting track IDs. Among 6,838 links, 3,663 had measured 3D identities at both ends in both runs. Another 136 had both endpoints only in the previous run, 180 only in the aligned run, and 2,859 in neither. The check measures consistency across images. No independent identity labels are available.
+- **Geometry.** Forecast error compares the projected bottom center of a fixed-size body six output frames ahead with the later detection box on 181 paired samples within 20 m by the baseline estimate. Its median increased even as the largest residuals fell. The lateral metric uses 2,882 matched windows and includes real sideways motion. The return metric compares a re-observation with the preceding one-frame world prediction on each run's own returns.
+- **Overlap.** Counting each pair once per frame, substantial overlap of footprints shrunk to 82% of each dimension fell from 58 to 0 with at least one estimated center within 20 m. There were still 222 overlapping pairs farther away. These are visual conflicts between estimated bodies.
+- **Residual uncertainty.** Of 1,409 predicted vehicle-frames, 871 follow the last direct 3D measurement of their segment. A mask or appearance supported 742 of those, with 129 short holds on motion or at a seam. Later observations cannot verify these tails. Both missed cars and lingering predictions remain possible.
+- **Offline check.** Five of 13 stationary candidates passed. On 54 observations reserved from the static pose fit, median bottom-center error fell from 5.12 to 4.02 px. The upstream tracker sees those frames. The test cannot establish parking status or resolve the front/back ambiguity of a stationary rectangle.
+
+#### Separate timing from tracking
+
+Running the previous tracker with the corrected camera times increased internal gaps from 217 to 227. The new tracker reduced that count to 90 on exactly the same 20,120 instance masks. The three runs produced 8,003, 7,643 and 7,793 displayed poses respectively. A shorter or missing track can itself lower the gap count.
+
+To compare on identical inputs, rerun the previous tracker with the updated offsets. The optional [dropout test](../src/stress_hw4_tracking.py) also checks whether both normal runs reproduce their exported measurements before scoring any interruptions.
+
+```powershell
+python -B export_hw4_aligned.py --device 1 --clock "$work/clock.json" --cache "$work/drive.gz" --audit "$work/main-control.json.gz" --control
+python -B audit_hw4_aligned.py --cache "$work/drive.gz" --control "$work/main-control.json.gz" --audit "$work/main.json.gz" --save "$work/matched.json"
+python -B stress_hw4_tracking.py --cache "$work/drive.gz" --control "$work/main-control.json.gz" --audit "$work/main.json.gz"
+```
+
+The test forks both trackers at regular intervals. It hides all six sets of detector outputs for 1, 2, 3, 4 or 6 playback frames while leaving camera pixels available. The clean path continues separately. A test vehicle needs a unique matched mask assignment in both clean runs from the preceding frame through the first return. The test scores continuous display, the original ID and segment on the first re-observation, and both together. Repeated observations of one vehicle can qualify in several trials. Image outages and newly entering vehicles need separate tests.
+
+With all six cameras on the same corrected exposures, the two trackers changed ID 104 and 28 times on 5,189 shared optical flow matches. Of 301 matched intervals, 74 gained continuity, 15 lost it, 174 were continuous in both and 38 had gaps in both.
+
+The intervention test used 54 starting points at each duration. Each cell counts vehicle trials that stayed visible **and** returned under the original ID and segment. The denominator changes because a longer test requires a longer series of uninterrupted direct measurements in both reference runs.
+
+| Missing detector frames at 30 fps | Previous tracker | Current tracker |
+|---|---:|---:|
+| 1 | 364 / 398 | 376 / 398 |
+| 2 | 318 / 362 | 338 / 362 |
+| 3 | 252 / 331 | 291 / 331 |
+| 4 | 61 / 309 | 231 / 309 |
+| 6 | 13 / 276 | 0 / 276 |
+
+Six missing playback frames span seven or eight input ticks here. This exceeds the six-tick visibility limit. The current tracker stopped drawing every one of those vehicles during the gap. It still matched 259 of 276 to their original segment as soon as measurements resumed. Neither this test nor the image correspondences verify the predicted metric positions.
+
+#### Later interval
+
+A second 20-second interval begins at stamp 1404 in the same recording. For this check, use the same clock file and a separate mask cache. The control uses the previous association and motion logic at the same corrected exposures. Both estimates use telemetry poses for this interval. Two missing right-pillar exposures are treated as absent. This checks reuse within one drive.
+
+```powershell
+python -B export_hw4_aligned.py --device 1 --clock "$work/clock.json" --cache "$work/later.gz" --audit "$work/control.json.gz" --check-start 1404 --control
+python -B export_hw4_aligned.py --device 1 --clock "$work/clock.json" --cache "$work/later.gz" --audit "$work/later.json.gz" --check-start 1404
+python -B audit_hw4_aligned.py --cache "$work/later.gz" --control "$work/control.json.gz" --audit "$work/later.json.gz" --save "$work/later.json"
+```
+
+The later interval had 37 vs 18 internal gaps and 10 vs 3 ID changes on 7,960 common optical flow matches. The forward estimator processes synchronized exposures in sequence. Receiving the rear frame can require buffering 17 nominal ticks (472 ms). The main scene and camera path were built offline. The 30 fps figure describes playback only.
 
 ## Compare vehicle trajectories
 

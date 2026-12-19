@@ -9,7 +9,7 @@ const stableVehicleUI=(()=>{
     bar=document.createElement('section');
     bar.id='stableReview';
     bar.hidden=true;
-    bar.innerHTML=`<div class="stableExamples">
+    bar.innerHTML=`<div class="stableExamples" id="stableExamplesOld">
       <strong>차량 추적 검토</strong>
       <button id="continuityJump" type="button" data-tick="492" data-focus="602" hidden>16.40초 · 깜빡임 전후</button>
       <button type="button" data-tick="37" data-focus="31">1.23초 · 픽업</button>
@@ -26,7 +26,12 @@ const stableVehicleUI=(()=>{
       </div><div id="stableCounts"></div>`;
     by('egoReview').append(bar);
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
-    select.onchange=()=>{preferred=select.value||null;update()};
+    select.onchange=()=>{
+      preferred=select.value||null;
+      if(preferred&&['aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
+      alignedReview.clear();update();
+    };
     labels.onchange=()=>update();
     by('stableSingle').onclick=()=>{by('motionCompare').checked=false;by('motionCompare').dispatchEvent(new Event('change'))};
     for(const b of bar.querySelectorAll('[data-tick]'))b.onclick=()=>{
@@ -42,6 +47,7 @@ const stableVehicleUI=(()=>{
         by('mode').dispatchEvent(new Event('change',{bubbles:true}));
       }
       preferred=b.dataset.focus;
+      alignedReview.clear();
       labels.checked=true;
       const mode=by('motionMode');
       const available=value=>!!mode.querySelector('[value="'+value+'"]');
@@ -91,7 +97,7 @@ const stableVehicleUI=(()=>{
            !events[event]||!row.slice(2,12).every(Number.isFinite)||!body.size.every(v=>v>0))
           throw Error('차량 ID와 치수 확인 필요');
         ids.add(id);
-        return {id,segment,body,cls:body.cls,dims:body.size,pose:[x,y,yaw],
+        return {id,segment,body,cls:body.cls,dims:body.size,pose:[x,y,yaw],evidence:row[17],age:db.seq[k]-last,
                 capturePose:hw4RegisterCapture([a,b,theta],k,clock),speed:Math.hypot(vx,vy),
                 relative:[rx,ry],predicted:Boolean(coast),status,event,gain,last,stable:true};
       });
@@ -104,12 +110,13 @@ const stableVehicleUI=(()=>{
     bar.hidden=!active;
     by('egoExamples').hidden=active;
     by('stableSingle').hidden=!compare;
+    alignedReview.sync(by('motionMode').value);
     if(!active){current=null;preferred=null;}
   }
   function describe(objects,k){
     if(!bar||bar.hidden)return;
     const all=objects.slice().sort((a,b)=>Math.hypot(...a.pose.slice(0,2))-Math.hypot(...b.pose.slice(0,2)));
-    const key=all.map(o=>o.id).join('-');
+    const key=by('motionMode').value+'/'+all.map(o=>o.id).join('-');
     if(current!==key){
       const empty=new Option('가까운 차부터','');
       const opts=all.map(o=>new Option('#'+o.id+'  ·  '+({cargo:'탑차',pickup:'픽업'}[o.body.shape]||({2:'승용·SUV',3:'이륜차',5:'버스',7:'트럭'}[o.cls]||'차량')),o.id));
@@ -117,6 +124,7 @@ const stableVehicleUI=(()=>{
       current=key;
     }
     const focus=preferred?all.find(o=>String(o.id)===preferred):all[0];
+    alignedReview.describe(k,preferred);
     if(preferred&&!focus){
       if(![...select.options].some(o=>o.value===preferred))select.add(new Option('#'+preferred+'  ·  현재 없음',preferred));
     }
@@ -125,7 +133,7 @@ const stableVehicleUI=(()=>{
     for(const o of all)counts[o.status]++;
     if(focus){
       const dim=focus.body.size.map(v=>v.toFixed(2)).join(' × ');
-      const speed=focus.status==='unknown'?'속도 판단 중':(focus.speed*3.6).toFixed(1)+' km/h';
+      const speed=focus.offlineAnchor?'정지 가설':focus.status==='unknown'?'속도 판단 중':(focus.speed*3.6).toFixed(1)+' km/h';
       readout.textContent='#'+focus.id+'  ·  '+words[focus.status]+'  ·  '+events[focus.event]+'  ·  '+speed+'  ·  '+dim+' m';
       const style=by('simpleBodies').checked?'단순 차체':focus.body.photo?(focus.predicted?'직전 사진':'관측 사진'):'사진 없음 · 기본 재질';
       readout.textContent+='  ·  '+style;
@@ -136,8 +144,9 @@ const stableVehicleUI=(()=>{
     return focus;
   }
   function draw(c,k,index,offset,objects){
+    const target=alignedReview.sourceId(preferred,offset);
     const focus=!offset&&by('motionCompare').checked?
-      (preferred?objects.find(o=>String(o.id)===preferred):null):describe(objects,k);
+      (target?objects.find(o=>String(o.id)===target):null):describe(objects,k);
     if(!labels?.checked||!objects.length||bar.hidden)return;
     const used=[];
     overlay.save();
@@ -176,7 +185,7 @@ const stableVehicleUI=(()=>{
           }
         }
       }
-      const txt='#'+o.id+' '+(o.predicted?'예측':words[o.status]);
+      const txt='#'+o.id+' '+(o.predicted?'예측':o.offlineAnchor?'정지 가설':words[o.status]);
       const width=Math.ceil(overlay.measureText(txt).width)+14;
       const left=Math.round(Math.max(1,Math.min(W-width-1,x-width/2))),top=Math.max(1,Math.round(y-24));
       if(used.some(([a,b,w])=>Math.abs(top-b)<21&&left<a+w+3&&a<left+width+3))continue;
@@ -188,6 +197,7 @@ const stableVehicleUI=(()=>{
     }
     overlay.restore();
   }
-  function focusNearest(){preferred=null;current=null;}
-  return {prepare,sync,draw,focusNearest};
+  function focusNearest(){preferred=null;current=null;alignedReview.clear();}
+  function focus(id){preferred=String(id);current=null;}
+  return {prepare,sync,draw,focusNearest,focus};
 })();

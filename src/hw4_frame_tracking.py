@@ -1,4 +1,5 @@
 """Frame-local camera geometry and tracking shared by offline and streaming renderers."""
+from functools import lru_cache
 import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -32,8 +33,13 @@ class Reader:
         return img
 
 
+@lru_cache(maxsize=32)
+def _projection_basis(yaw, pitch, roll):
+    return basis(yaw, pitch, roll).T
+
+
 def project(model, p):
-    q=(p-np.r_[model[6:8],model[4]]) @ basis(*model[1:4]).T
+    q=(np.asarray(p)-[model[6],model[7],model[4]]) @ _projection_basis(*model[1:4])
     z=q[...,2]
     scale=2*model[0]/np.maximum(.01,z+np.sqrt(np.maximum(.0001,z*z+4*model[5]*np.sum(q[...,:2]**2,axis=-1))))
     return [319.5,207.5]+q[...,:2]*scale[...,None],z

@@ -155,7 +155,9 @@ input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;accent-color:#7dd
 <script src="fixed_calibration/joint_fit/stable_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/near_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/continuity_vehicle_data.js"></script>
+<script src="fixed_calibration/joint_fit/aligned_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/stable_view.js"></script>
+<script src="fixed_calibration/joint_fit/aligned_view.js"></script>
 <script src="fixed_calibration/joint_fit/motion_view.js"></script>
 <script src="sky_layer.js"></script>
 <script src="front_background_layer.js"></script>
@@ -1333,7 +1335,7 @@ async function update(){
  }}catch(e){fail(e)}finally{drawing=false}
 }
 function at(i){frame=i;el("time").value=playbackIndex(i);el("stamp").textContent=(i/sourceHz).toFixed(2)+"초";update()}
-function stop(){playRequested=false;playing=false;cancelAnimationFrame(playRequest);el("play").textContent="재생"}
+function stop(){playRequested=false;playing=false;cancelAnimationFrame(playRequest);alignedReview.cancelLoop();el("play").textContent="재생"}
 function play(now){if(!playing)return;const f=playbackTime(Math.floor(Math.max(0,now-playStart)*playHz/1000)%playFrames);if(f!==frame)at(f);playRequest=requestAnimationFrame(play)}
 function startPlayback(){
  if(!firstViewReady){playRequested=true;el("play").textContent="재생 대기 취소";return}
@@ -1838,6 +1840,7 @@ async function init(){
    useOriginalJoint(err);
   }
   firstViewReady=true;
+  alignedReview.openRequested();
   if(resume||playRequested)startPlayback();
  };
 
@@ -1852,7 +1855,9 @@ async function init(){
  jointToggle.disabled=Boolean(el('jointNotice').textContent)&&!boundaryError;
  boundaryToggle.disabled=!jointToggle.checked||Boolean(boundaryError);
  sceneReady=true;await update();
- firstViewReady=Boolean(document.body.dataset.rendered);if(playRequested&&firstViewReady)startPlayback()
+ firstViewReady=Boolean(document.body.dataset.rendered);
+ if(firstViewReady)alignedReview.openRequested();
+ if(playRequested&&firstViewReady)startPlayback()
 }
 init().catch(fail);
 

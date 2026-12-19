@@ -38,7 +38,7 @@ ROAD_RIGHT = np.array([.24538057, .96942683])
 
 
 class DisplayPose:
-    def __init__(self, xy, seq):
+    def __init__(self, xy, seq, *, axial=False):
         forward = ROAD_FORWARD * (-1 if xy @ ROAD_RIGHT < 1 else 1)
         self.heading = np.arctan2(*forward)
         self.xy = None
@@ -48,6 +48,7 @@ class DisplayPose:
         self.turn_sign = 0
         self.turn_start = seq
         self.last_joint = None
+        self.axial = axial
 
     def joint_center(self, seq, bundle, center, orient, dims, origin, rot):
         """Fit one road contact footprint to the visible edges of simultaneous boxes."""
@@ -119,13 +120,16 @@ class DisplayPose:
         step=np.linalg.solve(jac.T@jac+np.eye(2)*18**2,jac.T@offsets)
         return center+step/max(1.,np.linalg.norm(step)/1.25)
 
-    def from_masks(self, seq, bundle, origin, rot, yaw, dims, fallback, joint=True):
+    def from_masks(self, seq, bundle, origin, rot, yaw, dims, fallback, joint=True, lenses=None):
         orient=rotations([self.heading-yaw])[0].T
         centers=[]
         weights=[]
         full_mask=False
         for obs in bundle:
-            center=fitted_center(MODELS[obs["key"][0]],np.array(obs["det"]["box"]),orient,dims)
+            cam = obs["key"][0]
+            box = np.array(obs["det"]["box"])
+            center = (lenses[cam].fit(box, orient, dims) if lenses else
+                      fitted_center(MODELS[cam], box, orient, dims))
             if center is not None:
                 centers.append(center@rot.T+origin)
                 weights.append(obs["weight"])
@@ -178,6 +182,13 @@ class DisplayPose:
             travel = np.median(points[-third:],axis=0)-np.median(points[:third],axis=0)
             delta = np.arctan2(*travel)-self.heading
             delta = np.arctan2(np.sin(delta),np.cos(delta))
+            if self.axial:
+                # Box travel alone cannot tell the two ends apart. Never
+                # turn a brief depth reversal into a physical U-turn.
+                delta = .5*np.arctan2(np.sin(2*delta),np.cos(2*delta))
+                if abs(delta)>.48 or np.linalg.norm(travel)<2.6:
+                    self.turn_sign = 0
+                    return
             if np.linalg.norm(travel)>1.25 and abs(delta)>np.deg2rad(12):
                 sign = np.sign(delta)
                 if sign != self.turn_sign:
@@ -211,7 +222,8 @@ def paint_detections(items,image):
 
 
 class Replay:
-    def __init__(self, net, *, stable_pose=True, joint_centers=False, motion=False, dynamics=False):
+    def __init__(self, net, *, stable_pose=True, joint_centers=False, motion=False, dynamics=False,
+                 link_views=False):
         self.net = net
         self.stable_pose = stable_pose
         self.joint_centers = joint_centers
@@ -222,6 +234,10 @@ class Replay:
         self.ego = timeline["poses"]
         self.clock = None
         self.streams = camera_readers()
+        self.links = None
+        if link_views:
+            from hw4_track_links import Links
+            self.links = Links(MODELS)
         self.reset()
 
     def reset(self):
@@ -232,14 +248,19 @@ class Replay:
             self.clock = json.loads((VIEW/"fixed_calibration/playback_30.js").read_text().split("=",1)[1].strip().rstrip(";"))
             if self.clock["sourceSeq"] != self.frames:
                 raise ValueError("Motion exposures do not match the viewer")
-        self.trackers = {cam:ImageTracker() for cam in self.streams}
+        tracker = ImageTracker
+        if self.links:
+            from hw4_track_links import CameraTracks
+            self.links.reset()
+            tracker = CameraTracks
+        self.trackers = {cam:tracker() for cam in self.streams}
         self.image_classes = {cam:{} for cam in self.streams}
         self.tracks = {}
         self.serial = 0
         self.index = -1
         self.packet = None
 
-    def step(self, k, detections=None):
+    def step(self, k, detections=None, *, images=None):
         if k == self.index and self.packet is not None:
             return self.packet
         if k != self.index+1 or not 0 <= k < len(self.frames):
@@ -254,17 +275,25 @@ class Replay:
         self.tracks={i:t for i,t in self.tracks.items() if seq-t["seq"]<=9}
         predicted={i:t["xy"]+(seq-t["seq"])*t["velocity"]/36 for i,t in self.tracks.items()}
         owners={key:i for i,t in self.tracks.items() for key,last in t["seen"].items() if seq-last<=9}
-        images={cam:reader.read(seq) for cam,reader in self.streams.items()}
+        if images is None:
+            images={cam:reader.read(seq) for cam,reader in self.streams.items()}
+        elif set(images) != set(self.streams):
+            raise ValueError('Incomplete exposure')
+        if self.links:
+            self.links.predict(self.tracks, seq, origin, rot, DIMS, TEMPLATES)
         image_tracks = {cam:[] for cam in self.streams}
         image_rows = {}
         masks = {}
         for cam,reader in self.streams.items():
+            fit = self.links.lenses[cam].fit if self.links else None
             items = detections[cam] if detections is not None else frame_detections(self.net,reader,seq,images[cam])
             if detections is not None and any('paint' not in item for item in items):
                 items=paint_detections([dict(item) for item in items],images[cam])
                 detections[cam]=items
             masks[cam] = items
             identities = self.trackers[cam].step(seq,items)
+            if self.links:
+                self.links.observe_lights(cam,seq,identities,items,images[cam])
             classes = self.image_classes[cam]
             for expired in classes.keys() - self.trackers[cam].active.keys():
                 del classes[expired]
@@ -300,13 +329,16 @@ class Replay:
                 if span > .18 * np.linalg.norm(feet[1] - MODELS[cam][6:8]):
                     continue
                 theta=previous["yaw"]-yaw if previous else 0.
+                if self.links and previous and "display" in previous:
+                    theta=previous["display"].heading-yaw
                 axes = rotations(np.array([theta]))[0].T
-                center = fitted_center(MODELS[cam],bb,axes,DIMS[label])
+                center = fit(bb,axes,DIMS[label]) if fit else fitted_center(MODELS[cam],bb,axes,DIMS[label])
                 # A noisy velocity estimate rotates the box most strongly when
                 # only half its silhouette is visible. Keep a rig-axis hypothesis.
                 if previous is not None:
                     anchor=(predicted[owners[key]]-origin)@rot
-                    straight=fitted_center(MODELS[cam],bb,np.eye(2),DIMS[label])
+                    straight=(fit(bb,np.eye(2),DIMS[label]) if fit else
+                              fitted_center(MODELS[cam],bb,np.eye(2),DIMS[label]))
                     if straight is not None and (center is None or
                             np.linalg.norm(straight-anchor)+.4<np.linalg.norm(center-anchor)):
                         center=straight
@@ -319,6 +351,14 @@ class Replay:
                     weight=item["score"]*(.55 if clipped else 1.),paint=item["paint"],clipped=clipped,det=item))
             # Independent assignments let two cameras support the same world
             # track at the same timestamp, but never two masks from one camera.
+            if self.links:
+                matches, used = self.links.assign(cam, self.tracks, predicted, owners, seq,
+                                                  observations, identities)
+                for tid, j in matches:
+                    groups.setdefault(tid, []).append(observations[j])
+                    used.add(j)
+                orphans.extend(o for j,o in enumerate(observations) if j not in used)
+                continue
             ids=list(predicted)
             cost=np.full((len(ids),len(observations)),1e4)
             for i,tid in enumerate(ids):
@@ -386,11 +426,16 @@ class Replay:
             center,heading=tr["xy"],tr["yaw"]
             if self.stable_pose:
                 if "display" not in tr:
-                    tr["display"]=DisplayPose(xy,seq)
+                    tr["display"]=DisplayPose(xy,seq,axial=bool(self.links))
+                    if self.links:
+                        tr["display"].heading=self.links.initial_heading(
+                            tr["display"].heading,(xy-origin)@rot,keys,yaw)
                 shape=tr.get("shape") if self.joint_centers else None
                 side_view=any(o["key"][0] not in ("front","back") for o in bundle)
                 dims=TEMPLATES[shape][:3] if shape and side_view else DIMS[tr["cls"]]
-                center,heading=tr["display"].from_masks(seq,bundle,origin,rot,yaw,dims,xy,self.joint_centers)
+                center,heading=tr["display"].from_masks(
+                    seq,bundle,origin,rot,yaw,dims,xy,self.joint_centers,
+                    self.links.lenses if self.links else None)
             local=(center-origin)@rot
             orient=rotations(np.array([heading-yaw]))[0].T
             if "body" not in tr:
@@ -411,6 +456,8 @@ class Replay:
             if matching and stable_classes:
                 body.observe(images[cam],surface["det"],MODELS[cam],local,orient)
                 shape=choose_truck_shape(tr,surface,MODELS,local,orient)
+            if self.links and self.links.low_truck(tr,bundle):
+                tr["shape"]=shape="pickup"
             if tr["count"]>=2:
                 for key in keys:
                     image_rows[key]["track_id"] = tid
