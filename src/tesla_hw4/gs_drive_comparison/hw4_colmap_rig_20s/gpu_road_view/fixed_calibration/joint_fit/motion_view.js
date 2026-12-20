@@ -441,6 +441,7 @@ const motionPanel=(()=>{
     if(window.hw4MotionFit){
       try{
         pathReview.prepare(window.hw4MotionFit,clock,rig,hash,raw,frames);
+        window.hw4Space?.prepare(window.hw4MotionFit);
         pick.prepend(new Option(names.kinematic+' · 현재까지 관측','kinematic'));
       }catch(error){
         console.error('운동 상태 보정 자료를 확인하세요.',error);
@@ -519,6 +520,7 @@ const motionPanel=(()=>{
     return true;
   }
   function finish(c,index){
+    window.hw4Space?.sync(playbackIndex(index));
     alignedReview.finish(c,index,playbackIndex(index));
     pathReview.finish(c,index,playbackIndex(index));
     if(inspector&&!tracked(selected()))inspector.finish(c,index,playbackIndex(index));

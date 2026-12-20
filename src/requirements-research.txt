@@ -7,4 +7,5 @@ imageio-ffmpeg
 pycolmap
 onnxruntime
 moderngl
+onnx==1.17.0
 torch

@@ -27,6 +27,7 @@ The [ground transforms](../src/hw4_approved_road.py) adjust both pillar cameras 
 | Static background | [Scene construction](../src/hw4_final_calibration_gs.py), [Joint training](../src/.orbit-review/rigfit/fit.py) | Fit shared Gaussians to observations from multiple cameras. |
 | Road surface | [Front and repeater views](../src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/near_repeater.py), [Ground Gaussians](../src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/final_ground_splats.py) | Match road markings and refine their ground coordinates. |
 | Vehicles | [Detection](../src/hw4_traffic_masks.py), [Sequential tracking](../src/hw4_live_vehicles.py) | Estimate vehicle positions as observations arrive. |
+| Occupancy | [Six-camera inference](../src/export_hw4_occ.py), [Motion checks](../src/hw4_occ_motion.py) | Compare occupied space with tracked vehicles at the same exposure. |
 | GPU viewer | [Viewer template](../src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/joint_fit.html), [Road shader](../src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/registered_surface.js) | Composite the scene and camera-derived road textures in WebGL 2. |
 
 ## Inputs for the full experiment
@@ -160,6 +161,65 @@ python -B -m unittest test_hw4_causal_motion
 ```
 
 By default, the reports cover all eligible vehicles. To evaluate subsets, pass `--labels` to the last two scoring scripts with a local JSON object mapping each group name to an array of `[track_id, segment]` pairs. The labels stay out of the public release.
+
+### Occupancy and motion
+
+The local viewer can compare two independent estimates at the same camera exposure. **A** tracks individual vehicles. **B** estimates which parts of space contain vehicles and how those regions move. The public chase video uses A. B runs separately and has no effect on the trajectories or background.
+
+Open `joint_fit.html?space=1` or click **차량·점유 비교**. Try **7초 교행**, **9.93초 주차열** and **16.8초 가림**. Click a box in A to follow its current track segment. The readout compares its speed with the median speed in B inside that footprint. Each map retains its original estimates. **영상으로 이동 검증** switches between motion from the occupancy grid and motion checked against the cameras. Purple indicates unknown motion. Dashed boxes indicate a held track. Dark wedges fall outside the rectified views.
+
+**윤곽 겹치기** shows 2D masks in blue and projected vehicle voxels in orange. White indicates overlap. Pink hatching calls attention to large regions with weak evidence in the camera masks. We count a connected region when at least 64 rays hit it in one camera. We flag it when under 10% of its hits lie within one sample of a detected mask across the available views. This is a review aid. It never deletes a detection, changes a velocity or treats missing evidence as free space.
+
+#### Method and evidence
+
+- We exported the single-frame [FlashOCC M0 model](https://github.com/Yzichen/FlashOCC/blob/449dc7947d6549ccb72a99d6f6d8c02f166ec0dd/projects/configs/flashocc/flashocc-r50-M0.py). [Six calibrated views](../src/hw4_occ_rig.py) feed an 80 × 80 m grid with 200 × 200 × 16 cells at 0.4 m resolution. Changing the projection or rig invalidates the [packed graph](../src/hw4_occ_packed.py).
+- We estimate [grid displacement](../src/hw4_occ_flow.py) against earlier maps after compensating for ego motion. We check it with [image tracks](../src/hw4_occ_bearings.py) at the first visible surfaces. [Repeated evidence](../src/hw4_occ_motion.py) is required for a stop. The motion estimator uses current and past images and telemetry. M0 supplies occupancy only. No YOLO labels or vehicle tracks enter B.
+- [Scoring](../src/hw4_occ_report.py) reads saved predictions. The first 227 exposures of an independent truncated run matched the corresponding prefix of the full run. Later observations are used only for retrospective scoring. The camera calibration, pre-roll clock and scene reconstruction are prepared separately.
+- We compared five sampling profiles on this drive and selected `mixed`. The input uses a 704 × 256 rectified crop per camera. The front camera retains its original depth bins. Other cameras scale depth by the focal ratio. This is a domain transfer experiment with no 3D ground truth.
+
+| Check over 600 timestamps | Grid motion | With image checks |
+|---|---:|---:|
+| Right row, stationary verdict on 485 common readings | 41 | 457 |
+| Left traffic, approaching verdict on 286 common readings | 264 | 267 |
+| Right row, available readings out of 1,515 | 761 | 568 |
+| Left traffic, available readings out of 674 | 301 | 290 |
+| Occupied again at predicted location after about 0.33 s | 63.61% | 64.08% |
+| Same check on cells with a checked velocity | 66.73% | 66.33% |
+
+We used the same reviewed groups as in the motion comparison. A box needs a direct observation in A, a centre inside the grid and a footprint of at least four cells. A speed reading needs at least four sufficiently confident cells. A speed of at most 1.5 m/s counts as stationary. A forward component below −3 m/s counts as approaching. Unknowns stay in the coverage denominator. Of 568 available right-hand readings, 540 indicated a stop. Of 290 on the left, 271 indicated approaching traffic. These are observations across time, so the same vehicle can contribute many times.
+
+The location check uses 1,147,661 source cells whose predicted destinations all lie inside the later field of view. A missing velocity defaults to zero **only for this score**. Assuming zero for every cell gives 60.25%. A second 20-second interval in the same recording went from 81.95% to 82.63% with image checks. Future occupancy is itself an estimate. A hit does not establish vehicle identity.
+
+With the viewer field-of-view mask, pooled vehicle silhouette IoU against YOLO was 37.36% on the main interval and 62.51% on the later interval. We sampled the original views every eight pixels and excluded two missing right-pillar exposures in the later interval. The left pillar and left repeater account for 75% of mask area there. In the main interval, 135 of 1,457 large region observations triggered review across 127 frames. At 9.93 s a region over the left median matched only 61 of 2,423 sampled vehicle rays. Parked cars can merge, foliage can resemble a vehicle, and an occluded car can disappear entirely.
+
+#### Reproduce the occupancy comparison
+
+Run from `src/` after generating the private [vehicle replay](#causal-vehicle-motion). Obtain the [M0 checkpoint](https://github.com/Yzichen/FlashOCC) separately. The exporter checks its digest. The local export used PyTorch and ONNX 1.17.0. On Windows the GPU run used ONNX Runtime DirectML 1.24.4 in place of the CPU runtime. Use the appropriate adapter index or omit `--device` to use the CPU. Each run needs a new output directory.
+
+```powershell
+$work = '.orbit-review/vehicle_stability/aligned'
+$joint = 'tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit'
+$pair = "$joint/causal_vehicle_data.js"
+$run = "$work/occ-reference"
+python -B hw4_occ_network.py flashocc-r50.pth "$work/graphs"
+python -B export_hw4_occ.py --clock "$work/clock.json" --networks "$work/graphs" --profile mixed --device 1 --flow --folder $run
+python -B hw4_occupancy_eval.py --viewer-mask --masks "$work/drive.gz" $run
+python -B hw4_occ_report.py $run --pair $pair --output "$work/occ-report.json"
+python -B export_hw4_occupancy_view.py $run $pair "$joint/occupancy_replay.js" --masks "$work/drive.gz"
+python -B export_hw4_occupancy_cameras.py $run $pair --masks "$work/drive.gz" --output "$joint/occupancy_cameras.js"
+python -B -m unittest test_hw4_occupancy test_hw4_occ_replay
+```
+
+For named subsets, add `--cohorts` with the same local group file used in the vehicle audit. For the alternate interval run the estimator with `--start 1404`, a fresh folder and the corresponding mask cache for scoring. The viewer requires a matching A replay. Keep the camera strips, checkpoints, graphs and replay data private.
+
+The optional FP16 path runs the calibrated image, lifting and voxel stages on one device. Readers process different cameras at the same timestamp. The motion workers process the same exposure and join before the next observation.
+
+```powershell
+python -B hw4_occ_packed.py flashocc-r50.pth "$work/graphs" --profile mixed --half
+python -B export_hw4_occ.py --clock "$work/clock.json" --packed "$work/graphs/mixed-fp16.onnx" --device 1 --profile mixed --readers 3 --flow --parallel-motion --folder "$work/occ-packed"
+```
+
+On an RTX 3050 Laptop GPU, median time for B with decoded inputs went from 280.7 ms in the split FP32 run to 167.4 ms in the packed FP16 run and 147.4 ms with concurrent motion estimation. Reading the six original videos brought the packed run to 294.7 ms sequentially or 240.7 ms with three camera readers and concurrent motion estimation. The latter had a 327.1 ms 95th percentile. Both FP16 runs produced identical occupancy and motion arrays across all 600 exposures. FP16 changed approximately 0.35% of the FP32 voxel labels. These times exclude the first ten steps, A, rendering and writing the results to disk. Playback uses precomputed data.
 
 ### Adaptive vehicle visibility
 
@@ -469,6 +529,7 @@ Both sides of the road texture comparison use the same corrected Gaussians. The 
 
 - **Drive recording** — [Tesla FSD Drive by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/tesla-fsd-drive-5min), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The demo reconstructs a new viewpoint from six synchronized cameras on a Model Y.
 - **Initial camera geometry** — [DashSplat’s HW4 calibration table](https://github.com/R44VC0RP/dashsplat/blob/56c652ff96df4667009f3e7e2bb30985e1963c2f/pipeline/calib/REPORT.md). Values may vary with the vehicle and camera mounting.
+- **Occupancy architecture** — [FlashOCC](https://github.com/Yzichen/FlashOCC), [paper](https://arxiv.org/abs/2311.12058). The repository includes our inference implementation for the M0 architecture. Obtain pretrained parameters from the authors under the applicable terms.
 - **Vehicle segmentation** — [YOLO26 ONNX](https://huggingface.co/unileon-robotics/YOLO26-ONNX).
 - **Ego vehicle visualization** — [2024 Tesla Model 3 by RBLXSupercars](https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [DashSplat](https://github.com/R44VC0RP/dashsplat/blob/main/THIRD_PARTY.md) prepared the mesh and separated the wheels. The viewer adds custom paint, shading, and wheel animation.
 

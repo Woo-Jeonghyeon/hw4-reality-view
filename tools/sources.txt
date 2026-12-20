@@ -80,6 +80,9 @@ evaluate_hw4_stability.py
 export_hw4_aligned.py
 export_hw4_continuity.py
 export_hw4_motion.py
+export_hw4_occ.py
+export_hw4_occupancy_cameras.py
+export_hw4_occupancy_view.py
 export_hw4_path.py
 export_hw4_viewer_objects.py
 fit_hw4_gaussians.py
@@ -117,6 +120,15 @@ hw4_left_history_patch.py
 hw4_live_vehicles.py
 hw4_marking_preservation.py
 hw4_near_vehicles.py
+hw4_occ_bearings.py
+hw4_occ_flow.py
+hw4_occ_motion.py
+hw4_occ_network.py
+hw4_occ_packed.py
+hw4_occ_report.py
+hw4_occ_rig.py
+hw4_occ_surface.py
+hw4_occupancy_eval.py
 hw4_owned_mark.py
 hw4_photo_exposure_optimized.py
 hw4_photo_lane_handoff.py
@@ -179,6 +191,8 @@ tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/manual_road/adjust.css
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/manual_road/adjust.js
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/motion_view.js
+tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/occupancy_view.css
+tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/occupancy_view.js
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/path_view.js
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/stable_view.js
 tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/viewer_ui.css
@@ -272,6 +286,8 @@ test_hw4_detection_audit.py
 test_hw4_ego_dynamics.py
 test_hw4_hold.py
 test_hw4_near_vehicles.py
+test_hw4_occ_replay.py
+test_hw4_occupancy.py
 test_hw4_stable_vehicles.py
 test_hw4_vehicle_continuity.py
 test_hw4_vehicle_motion.py
