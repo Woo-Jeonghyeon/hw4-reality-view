@@ -3,16 +3,16 @@
 By [Woo-Jeonghyeon](https://github.com/Woo-Jeonghyeon)
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-c36c15a/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/6ff75328f9c43419ef25e26f2f67caa8ca2a343e/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-33e2231/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/12e5cc3c0c513d7cd1be4647c50f894e484b51e7/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-c36c15a/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-c36c15a">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-33e2231/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-33e2231">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
 </p>
 
 This project turns footage from six Tesla HW4 cameras into an elevated chase view. **3D Gaussian Splatting and camera textures** reconstruct the road and static scenery. A separate tracker aligns camera exposures, estimates how vehicles move and keeps each vehicle’s dimensions fixed as it passes between cameras.
 
-The preview loops from 4.5 to 10.5 seconds. In the [full replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-c36c15a/hw4-reality-view.mp4), the tracker compares stationary and moving vehicles using recent camera observations. Over 0.2-second windows, parked vehicles on the right drifted a median **41 cm**, down from 75 cm. Passing vehicles on the left showed **2.1 cm** of median sideways jitter, down from 4.0 cm. Short-term prediction errors rose slightly. [See the comparison and its limits](docs/experiments.md#causal-vehicle-motion).
+The preview loops from 4.5 to 10.5 seconds. In the [full replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-33e2231/hw4-reality-view.mp4), the tracker estimates motion from recent camera observations. In 0.2-second windows, median apparent movement of parked vehicles fell from 75.0 to **32.9 cm**. Passing vehicles showed **1.96 cm** of median lateral jitter, down from 4.05 cm. Short-term prediction errors rose slightly. [See the comparison and its limits](docs/experiments.md#causal-vehicle-motion).
 
 The viewer plays a precomputed scene at 30 fps. This independent research project has no affiliation with Tesla.
 
