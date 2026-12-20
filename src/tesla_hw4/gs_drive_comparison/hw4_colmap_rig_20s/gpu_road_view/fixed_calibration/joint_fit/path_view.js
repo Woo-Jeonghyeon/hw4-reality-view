@@ -64,6 +64,62 @@ const pathReview=(()=>{
     if(key==='start')startPlayback();
   }
 
+  // Test the selected panel's camera ray against the rendered vehicles.
+  // Do this only on a tap. Rendering and dragging do no per-vehicle hit work.
+  let lastPair=null;
+  function pickCar(event){
+    if(!lastPair||locked()||toolbar.hidden||!by('motionCompare').checked||view.width!==2*W)return;
+    const {c,index,k}=lastPair, rect=view.getBoundingClientRect();
+    const x=(event.clientX-rect.left)*view.width/rect.width;
+    const y=(event.clientY-rect.top)*H/rect.height;
+    if(x<0||y<0||x>=2*W||y>=H)return;
+    const side=Number(x>=W);
+    const ray=c.f.map((f,i)=>f+((x-side*W-W/2)*c.r[i]+(H/2-y)*c.u[i])/F);
+    const sceneYaw=poseAt(index)[2], source=hasSourceCamera();
+    let best=Infinity, hit=null;
+    for(const car of frames[side][k]){
+      if(car.predicted&&!by('motionPredict').checked)continue;
+      const p=source?car.capturePose:car.pose, size=car.body.size;
+      const centre=world(p[0],p[1],size[2]/2,index);
+      const delta=centre.map((a,i)=>a-c.eye[i]);
+      const yaw=p[2]+sceneYaw, cs=Math.cos(yaw), sn=Math.sin(yaw);
+      const axes=[[cs,-sn,0],[sn,cs,0],[0,0,1]];
+      let near=.5, far=Infinity;
+      for(let i=0;i<3;i++){
+        const d=dot(delta,axes[i]), v=dot(ray,axes[i]), h=size[i]/2;
+        if(Math.abs(v)<1e-8){
+          if(Math.abs(d)>h){far=-1;break;}
+          continue;
+        }
+        const a=(d-h)/v,b=(d+h)/v;
+        near=Math.max(near,Math.min(a,b));
+        far=Math.min(far,Math.max(a,b));
+        if(near>far)break;
+      }
+      if(near<=far&&near<best){best=near;hit=car;}
+    }
+    if(!hit)return;
+    stop();
+    stableVehicleUI.focus(hit.id);
+    by('stableLabels').checked=true;
+    by('pathMagnify').checked=true;
+    at(playbackTime(k));
+  }
+  function bindPicking(){
+    let down=null;
+    view.addEventListener('pointerdown',e=>{
+      down=e.isPrimary&&e.button===0&&!e.shiftKey&&lastPair?
+        {id:e.pointerId,x:e.clientX,y:e.clientY}:null;
+    });
+    const moved=e=>!down||e.pointerId!==down.id||Math.hypot(e.clientX-down.x,e.clientY-down.y)>4;
+    view.addEventListener('pointermove',e=>{if(moved(e))down=null;});
+    view.addEventListener('pointercancel',()=>{down=null;});
+    view.addEventListener('pointerup',e=>{
+      const tap=!moved(e);down=null;
+      if(tap)pickCar(e);
+    });
+  }
+
   function bind(){
     toolbar=document.createElement('div');
     toolbar.id='pathExamples';
@@ -87,7 +143,11 @@ const pathReview=(()=>{
     loop.setAttribute('aria-pressed','false');
     loop.textContent='¼배속 반복';
     loop.onclick=()=>alignedReview.toggleLoop(true);
-    toolbar.append(tools,loop);
+    const pick=document.createElement('small');
+    pick.id='pathPickHint';
+    pick.textContent='화면 속 차량을 클릭해 확대';
+    toolbar.append(tools,loop,pick);
+    bindPicking();
     tools.querySelector('input').onchange=()=>{
       if(by('pathMagnify').checked){
         by('stableLabels').checked=true;
@@ -111,12 +171,26 @@ const pathReview=(()=>{
     details.innerHTML='<strong id="pathID"></strong><div><span>도로 기준 이동</span><output id="pathStep"></output></div>'+
       '<div><span>좌우 흔들림</span><output id="pathBend"></output></div>'+
       '<small>직전 0.2초 · 이동은 정지 차에서, 좌우 흔들림은 직진 차에서 확인하세요.</small>';
+    const caution=document.createElement('span');
+    caution.id='pathExceptions';
+    caution.append('남은 오차');
+    for(const sample of [['drift','주차 밀림',369,371,-.80,.32,18],
+                         ['entry','진입 흔들림',510,463,2.44,.33,18]]){
+      const go=document.createElement('button');
+      go.id='path_'+sample[0];
+      go.type='button';
+      go.textContent=sample[1];
+      go.title=(sample[2]/30).toFixed(2)+'초 · #'+sample[3]+' · 보정 뒤 오차가 커진 예시';
+      go.onclick=()=>jump(sample);
+      caution.append(go);
+    }
+    details.append(caution);
     details.title='이동은 자차 운동을 뺀 양 끝 위치의 거리입니다. 좌우 흔들림은 두 위치의 중점에서 중간 시각의 차량이 옆으로 벗어난 거리입니다. 실제 위치 오차를 뜻하지 않습니다.';
     const host=by('vTransport')||by('time').parentElement;
     zoom=document.createElement('canvas');
     zoom.id='pathZoom';
     zoom.width=W*2;zoom.height=188;
-    zoom.title='같은 화면 좌표를 같은 배율로 확대합니다. 오른쪽 눈금은 자차 운동을 뺀 직전 0.6초 궤적입니다. 한 칸은 2m이며, 위쪽이 자차 전방입니다.';
+    zoom.title='양쪽을 같은 배율로 확대합니다. 아래 삼각형은 추정한 차체 바닥 중심입니다. 오른쪽 눈금은 자차 운동을 뺀 직전 0.6초 궤적입니다. 한 칸은 2m이며, 위쪽이 자차 전방입니다.';
     zoom.hidden=true;
     host.after(toolbar,zoom,details);
   }
@@ -127,6 +201,8 @@ const pathReview=(()=>{
     details.hidden=toolbar.hidden||!paired||!by('stableLabels').checked;
     if(!by('stableLabels').checked)by('pathMagnify').checked=false;
     by('pathSlow').hidden=toolbar.hidden||!paired;
+    by('pathPickHint').hidden=toolbar.hidden||!paired;
+    if(toolbar.hidden||!paired)lastPair=null;
     zoom.hidden=details.hidden||!by('pathMagnify').checked;
     if((toolbar.hidden||!paired)&&by('pathSlow').getAttribute('aria-pressed')==='true')stop();
   }
@@ -138,15 +214,17 @@ const pathReview=(()=>{
   function metrics(layer,k,focus){
     if(k<6||!focus)return null;
     const samples=[];
+    let held=0;
     for(let t=k-6;t<=k;t++){
       const o=layer[t].find(a=>a.id===focus.id&&a.segment===focus.segment);
       if(!o||o.predicted&&!by('motionPredict').checked)return null;
+      if(o.predicted)held++;
       samples.push(position(o,t));
     }
     const [x0,y0]=samples[0],[xm,ym]=samples[3],[x1,y1]=samples[6];
     const h=poses[k-3][2];
     const bend=Math.cos(h)*(xm-(x0+x1)/2)-Math.sin(h)*(ym-(y0+y1)/2);
-    return [Math.hypot(x1-x0,y1-y0),Math.abs(bend)];
+    return [Math.hypot(x1-x0,y1-y0),Math.abs(bend),held];
   }
   function describe(k,focus){
     if(!details||details.hidden)return;
@@ -154,6 +232,7 @@ const pathReview=(()=>{
     frameKey=k;
     by('pathID').textContent=focus?'#'+focus.id+' · '+(k/30).toFixed(2)+'초':'표시할 차량 없음';
     const values=frames.map(f=>metrics(f,k,focus));
+    if(values[0])by('pathID').textContent+=' · 관측 '+(7-values[0][2])+'/7';
     for(const [i,id] of ['pathStep','pathBend'].entries()){
       const out=by(id);
       if(values.some(v=>!v)){out.textContent='표시 이력 부족';continue;}
@@ -191,12 +270,14 @@ const pathReview=(()=>{
     ctx.fillText('0.6초 궤적 · 한 칸 2m',x-76,23);
   }
   function finish(c,index,k){
+    lastPair=toolbar&&!toolbar.hidden&&by('motionCompare').checked&&view.width===2*W?{c,index,k}:null;
     if(!zoom||zoom.hidden||view.width!==W*2)return;
     const ctx=zoom.getContext('2d');
     ctx.fillStyle='#0c171e';ctx.fillRect(0,0,W*2,zoom.height);
     ctx.font='19px "Malgun Gothic",sans-serif';ctx.fillStyle='#cad7dc';
     const pair=frames.map(layer=>layer[k].find(o=>o.id===focusId));
     zoom.dataset.frame=k;
+    zoom.dataset.visible='false';
     zoom.dataset.focus=focusId??'';
     if(frameKey!==k||!pair[0]||!pair[1]){
       ctx.fillText('이 시각에는 선택한 차량이 없습니다. 차량을 다시 선택하거나 다른 시각으로 이동하세요.',24,98);
@@ -210,6 +291,7 @@ const pathReview=(()=>{
     });
     const [x,y,d]=loc[0].map((a,i)=>(a+loc[1][i])/2);
     const visible=loc.some(([u,v,z])=>z>.5&&u>=0&&u<W&&v>=0&&v<H);
+    zoom.dataset.visible=String(visible);
     // Same crop centre and pixel scale on both halves. Never move an
     // individual image to make its tracked car line up with the other.
     const w=W-176,h=zoom.height;
@@ -220,6 +302,19 @@ const pathReview=(()=>{
       const off=side*W,car=pair[side],color=side?'#89e5cf':'#ffd392';
       if(visible){
         for(const src of [view,ego])ctx.drawImage(src,off+sx,sy,sw,sh,off,0,w,h);
+        // The marker belongs to the diagnostic crop only, even if a
+        // Gaussian hides the actual vehicle from this viewing direction.
+        const p=hasSourceCamera()?car.capturePose:car.pose;
+        const ground=world(p[0],p[1],0,index).map((a,i)=>a-c.eye[i]);
+        const range=dot(ground,c.f);
+        const u=(W/2+F*dot(ground,c.r)/range-sx)*scale;
+        const v=(H/2-F*dot(ground,c.u)/range-sy)*scale;
+        if(range>.5&&u>8&&u<w-8&&v>=3&&v<h-15){
+          ctx.save();ctx.translate(off+u,v);
+          ctx.fillStyle=color;ctx.strokeStyle='#031318';ctx.lineWidth=1.4;
+          ctx.beginPath();ctx.moveTo(0,1);ctx.lineTo(6,12);ctx.lineTo(-6,12);
+          ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+        }
       }else{
         ctx.fillStyle='#bdc9cf';ctx.font='18px "Malgun Gothic",sans-serif';
         ctx.fillText('선택한 차량이 화면 밖에 있습니다.',off+18,100);

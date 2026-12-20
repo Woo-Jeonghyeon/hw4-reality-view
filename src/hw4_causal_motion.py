@@ -12,8 +12,8 @@ from math import exp, hypot, radians, tanh
 
 import numpy as np
 
-from hw4_bearing_fit import hypotheses, sightline
-from hw4_stationary_fit import residual, sample
+from hw4_bearing_fit import bearing_innovation, hypotheses, sightline
+from hw4_stationary_fit import batch_samples, residual, sample
 from hw4_vehicle_motion import angle, local_pose, rot, world_pose
 
 
@@ -146,6 +146,7 @@ class State:
     confidence: float = 0.0
     dt: float = 0.0
     feedback: np.ndarray = field(default_factory=lambda: np.zeros(2))
+    stopped_source: np.ndarray | None = None
 
     def predict(self, now):
         """No measurement update on an autoregressive or gap-filled pose."""
@@ -251,30 +252,50 @@ class Pending:
     def __init__(self):
         self.rows = {}
 
-    def step(self, images, capture, now, births, models):
+    def step(self, images, capture, now, births, models, lifetimes):
         prior = defaultdict(list)
         self.rows = {key: q for key, q in self.rows.items() if now - q[-1][0] <= 0.14}
         for cam, dets in images.items():
             for det in dets:
                 key = cam, det['id']
                 owner = det['track_id']
+                identity = (owner, lifetimes.get(owner)) if owner is not None else None
                 q = self.rows.get(key)
+                # The camera track may already have an ID before a 3D
+                # lifetime is allocated. An unknown lifetime is compatible
+                # with its first assignment, but two known ones must match.
+                if (
+                    identity is not None
+                    and q
+                    and any(
+                        old is not None
+                        and (
+                            old[0] != owner
+                            or (
+                                old[1] is not None
+                                and identity[1] is not None
+                                and old[1] != identity[1]
+                            )
+                        )
+                        for _, _, _, old in q
+                    )
+                ):
+                    self.rows.pop(key, None)
+                    q = None
                 if owner in births and q and det['score'] >= 0.34:
                     row = births[owner]
                     xy, yaw = world_pose(row[5:8], capture)
-                    for t, past, box, prev in q:
-                        if prev not in (None, owner) or now - t > 0.65:
+                    for t, past, box, _ in q:
+                        if now - t > 0.65:
                             continue
                         p = local_pose(xy + (t - now) * np.asarray(row[8:10]), yaw, past)
                         s = sample(models[cam], box, past, p, t)
                         if s is not None:
                             prior[owner].append(s)
-                if owner is not None and q and any(r[3] not in (owner, None) for r in q):
-                    q = None
                 if det['score'] >= 0.34:
                     if not q:
                         self.rows[key] = q = deque(maxlen=20)
-                    q.append((now, capture, det['box'], owner))
+                    q.append((now, capture, det['box'], identity))
         return prior
 
 
@@ -286,7 +307,8 @@ def weight(radius, size):
     return u * u * (3.0 - 2.0 * u)
 
 
-def supported(row, new, size, ego, delay, obs):
+def supported(row, track, previous, ego, delay, obs, capture, display, now):
+    size = track.size
     x, y = row[5:7]
     r = hypot(x, y)
     gain = weight(r, size)
@@ -297,8 +319,17 @@ def supported(row, new, size, ego, delay, obs):
     gain *= (1.0 - 0.60 * frontal) * (1.0 - 0.25 * rapid)
     if not gain:
         return list(row)
+    # When both vehicles have stopped there is no new translational
+    # parallax. Preserve the last accepted world position under small mask
+    # changes. Release immediately on an observed departure or range jump.
+    queue = abs(ego.speed) < 0.15 and row[13] == 'stopped' and hypot(*row[8:10]) < 1.0e-5
+    previous_source = track.stopped_source
+    track.stopped_source = world_pose(row[5:8], capture)[0] if queue else None
+    if queue and previous is None:
+        return list(row)
     beam = np.array([x, y]) / r
     across = np.array([beam[1], -beam[0]])
+    new = track.pack(row, capture)
     diff = np.subtract(new[5:7], row[5:7])
 
     def soft(a, width):
@@ -321,12 +352,81 @@ def supported(row, new, size, ego, delay, obs):
     out[8:10] = [a + gain * trust * (b - a) for a, b in zip(row[8:10], new[8:10])]
     if out[13] == 'stopped':
         out[8:10] = [0.0, 0.0]
-    point, facing = world_pose(out[5:8], ego.pose())
+    point, facing = world_pose(out[5:8], capture)
+    correction = bearing_innovation(
+        track.stop.samples, size, point, facing, np.array(out[8:10]), now
+    )
+    if correction is not None:
+        axis, offset, rate, certainty = correction
+        stopped = out[13] == 'stopped'
+        fraction = 0.78 if stopped else 0.18
+        point += certainty * saturate((r - 9.0) / 7.0) * fraction * soft(offset, 0.4) * axis
+        out[5:7] = local_pose(point, facing, capture)[:2]
+        if not stopped and hypot(*out[8:10]) > 0.0:
+            innovation = rate + 2.5 * offset * (1.0 - fraction)
+            out[8:10] = np.array(out[8:10]) + axis * (certainty * 0.5) * soft(innovation, 4.0)
+    if previous is not None:
+        # Resolve the public capture pose to the same precision at each step.
+        out[5:10] = [round(float(x), 6) for x in out[5:10]]
+        point, facing = world_pose(out[5:8], capture)
+        reconcile_position(out, point, facing, previous, track.confidence, size, capture, now)
+    if queue and out[13] == 'stopped':
+        prior_time, prior_xy, prior_velocity = previous
+        if (
+            previous_source is not None
+            and hypot(*(track.stopped_source - previous_source)) < 0.001
+            and now - prior_time < 0.12
+            and hypot(*prior_velocity) < 1.0e-5
+            and hypot(*(point - prior_xy)) < 0.25
+        ):
+            point = prior_xy
+            out[5:7] = local_pose(point, facing, capture)[:2]
     out[10:12] = ego.relative(point, out[8:10])[2:]
     # Derive the display pose from the same corrected capture state.
-    out[2:5] = local_pose(point + delay * np.array(out[8:10]), facing, ego.pose(delay))
+    out[2:5] = local_pose(point + delay * np.array(out[8:10]), facing, display)
     out[2:12] = [round(float(x), 6) for x in out[2:12]]
     return out
+
+
+def reconcile_position(row, point, yaw, prior, confidence, size, capture, now):
+    """Reconcile the current estimate with the previous accepted pose.
+
+    Range from one camera is noisy. When motion evidence is weak, resist
+    range changes for longer than angular changes. Fast movers retain
+    their integrated velocity. The exponential response is continuous in
+    elapsed time, and never creates a track or extends its visibility.
+    """
+    last_time, previous, last_velocity = prior
+    dt = now - last_time
+    distance = hypot(*row[5:7])
+    reach = weight(distance, size)
+    if not 0 < dt < 0.12 or not reach:
+        return
+
+    velocity = np.array(row[8:10], dtype=float)
+    stopped = row[13] == 'stopped'
+    rest = saturate((confidence - 0.32) / 0.5) * saturate(1.5 - hypot(*velocity) / 5.0)
+    if stopped:
+        rest = 1.0
+    predicted = previous + dt * (last_velocity + velocity) * 0.5 * (1.0 - rest)
+    residual = point - predicted
+    beam = (point - capture[:2]) / distance
+    normal = np.array([beam[1], -beam[0]])
+    # A bounded correction lets a strong new measurement win during a
+    # departure. The filter must not keep an old position indefinitely.
+    width = 0.08 + 0.008 * distance + rest * 0.004 * distance
+    depth = 0.9 + 2.0 * rest
+    across = width * tanh((normal @ residual) / width)
+    along = depth * tanh((beam @ residual) / depth)
+    lateral_gain = reach * exp(-dt / (0.14 + 0.045 * rest))
+    depth_gain = reach * exp(-dt / (0.14 + rest))
+    shift = lateral_gain * normal * across + depth_gain * beam * along
+    point -= shift
+    if not stopped:
+        # Include a bounded catch-up component in the next prediction.
+        velocity += 2.7 * shift
+    row[5:8] = local_pose(point, yaw, capture)
+    row[8:10] = velocity
 
 
 def protect(rows, proposed, sizes):
@@ -471,6 +571,7 @@ class CausalMotion:
         self.time = -1.0
         self.pending = Pending()
         self.local = LocalRow()
+        self.previous = {}
         self.tracks = {}
         self.audit = []
 
@@ -482,18 +583,26 @@ class CausalMotion:
         self.local.remember(self.tracks, now)
         self.tracks = {k: s for k, s in self.tracks.items() if now - s.time < 0.5}
         self.audit = []
-        capture = ego.pose()
+        capture, display = ego.pose(), ego.pose(delay)
         by_id = {r[0]: r for r in rows if not r[12]}
         births = {i: r for i, r in by_id.items() if tuple(r[:2]) not in self.tracks}
-        history = self.pending.step(images, capture, now, births, self.models)
+        lifetimes = {r[0]: r[1] for r in rows}
+        history = self.pending.step(images, capture, now, births, self.models, lifetimes)
         views = defaultdict(list)
         for cam, dets in images.items():
+            requests = []
             for det in dets:
                 key = det['track_id']
-                if key in by_id and det['score'] >= 0.34:
-                    obs = sample(self.models[cam], det['box'], capture, by_id[key][5:8], now)
-                    if obs is not None:
-                        views[key].append(obs)
+                # A fast existing track can leave a camera between two
+                # strong detections. Keep a weaker associated bearing only
+                # for that exposure. Never use it to add a new ID.
+                if key not in by_id:
+                    continue
+                minimum = 0.18 if hypot(*by_id[key][8:10]) > 5.0 else 0.34
+                if det['score'] >= minimum:
+                    requests.append((key, det['box'], by_id[key][5:8]))
+            for key, obs in batch_samples(self.models[cam], requests, capture, now):
+                views[key].append(obs)
         output = []
         for row in rows:
             key = tuple(row[:2])
@@ -518,11 +627,28 @@ class CausalMotion:
             tr.predict(now)
             if not row[12]:
                 tr.correct(row, xy, yaw, now, views[key[0]], self.stationary, hint)
-            output.append(supported(row, tr.pack(row, capture), size, ego, delay, views[key[0]]))
+            output.append(
+                supported(
+                    row,
+                    tr,
+                    self.previous.get(key),
+                    ego,
+                    delay,
+                    views[key[0]],
+                    capture,
+                    display,
+                    now,
+                )
+            )
             if tr.stop.anchor is not None:
                 self.audit.append([*key, round(tr.stop.current, 3)])
         sizes = [np.asarray(bodies['%d/%d' % tuple(r[:2])]['size']) for r in rows]
-        return protect(rows, output, sizes)
+        accepted = protect(rows, output, sizes)
+        self.previous = {
+            tuple(row[:2]): (now, world_pose(row[5:8], capture)[0], np.array(row[8:10]))
+            for row in accepted
+        }
+        return accepted
 
 
 def replay(db, egos, models, **options):

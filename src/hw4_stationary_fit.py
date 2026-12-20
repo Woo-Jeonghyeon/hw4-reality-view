@@ -28,17 +28,30 @@ class Solution:
     confidence: float
 
 
+def batch_samples(model, requests, ego, tick):
+    """Cast four edge rays per full silhouette in one batch for this camera."""
+    keys, pixels, poses, sizes = [], [], [], []
+    for key, (l, t, r, b), pose in requests:
+        if min(l, t, 640 - r, 416 - b) < 3 or r - l < 15 or b - t < 9:
+            continue
+        keys.append(key)
+        poses.append(pose)
+        sizes.append((r - l, b - t))
+        pixels.extend(((l, (t + b) / 2), (r, (t + b) / 2), ((l + r) / 2, t), ((l + r) / 2, b)))
+    if not keys:
+        return
+    d = rays(model, np.asarray(pixels)).reshape(len(keys), 4, 3)
+    angles = np.arctan2(d[:, :2, 0], d[:, :2, 1]) + ego[2]
+    slopes = d[:, 2:, 2] / np.linalg.norm(d[:, 2:, :2], axis=-1)
+    eye = ego[:2] + rot(ego[2]) @ model[6:8]
+    for key, pose, az, el, extent in zip(keys, poses, angles, slopes, sizes):
+        center, yaw = world_pose(pose, ego)
+        yield key, [tick, *center, yaw, *eye, *az, *el, model[4], *extent]
+
+
 def sample(model, box, ego, pose, tick):
-    l,t,r,b = box
-    if min(l, t, 640-r, 416-b) < 3 or r-l < 15 or b-t < 9:
-        return None
-    uv = np.array([[l,(t+b)/2],[r,(t+b)/2],[(l+r)/2,t],[(l+r)/2,b]])
-    d = rays(model, uv)
-    angles = np.arctan2(d[:2,0], d[:2,1])+ego[2]
-    slopes = d[2:,2]/np.linalg.norm(d[2:,:2], axis=1)
-    eye = ego[:2]+rot(ego[2])@model[6:8]
-    center, yaw = world_pose(pose, ego)
-    return [tick, *center, yaw, *eye, *angles, *slopes, model[4], r-l, b-t]
+    result = next(batch_samples(model, [(0, box, pose)], ego, tick), None)
+    return None if result is None else result[1]
 
 
 def support(angles, yaw, size):

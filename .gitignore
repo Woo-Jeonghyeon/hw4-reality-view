@@ -74,6 +74,7 @@
 !/src/audit_hw4_aligned.py
 !/src/audit_hw4_path.py
 !/src/audit_hw4_pixels.py
+!/src/bench_hw4_stream.py
 !/src/calibrate_hw4_road.py
 !/src/chase_car.py
 !/src/check_hw4_road_pixels.py
@@ -275,6 +276,7 @@
 !/src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_overlap_native.py
 !/src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_surface.mjs
 !/src/test_hw4_aligned.py
+!/src/test_hw4_bench.py
 !/src/test_hw4_camera_clock.py
 !/src/test_hw4_causal_motion.py
 !/src/test_hw4_detection_audit.py

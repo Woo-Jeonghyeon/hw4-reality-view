@@ -42,6 +42,59 @@ def sightline(obs, yaw, size):
     return beam, np.array([beam[1], -beam[0]]), offset
 
 
+def bearing_innovation(history, size, point, heading, velocity, now):
+    """Fit transverse position and rate residuals using recent silhouettes.
+
+    Work in metres at the estimated body range. Only the component along
+    the latest image normal is observable here. A velocity prior and one
+    robust reweighting pass limit the effect of noisy or merged masks.
+    """
+    if len(history) and history[-1][0] > now:
+        raise ValueError('future silhouette')
+    if len(history) < 4 or now - history[-1][0] > 0.11:
+        return None
+    data = np.asarray(history)
+    data = data[data[:, 0] >= now - 0.40]
+    if len(data) < 4 or data[-1, 0] - data[0, 0] < 0.102:
+        return None
+    dt = data[:, 0] - now
+    left, right = data[:, 6:8].T
+    half = 0.5 * ((right - left + np.pi) % (2 * np.pi) - np.pi)
+    mid = left + half
+    normals = np.column_stack((np.cos(mid), -np.sin(mid)))
+
+    def radius(angle):
+        return 0.469 * (
+            size[0] * abs(np.cos(angle - heading)) + size[1] * abs(np.sin(angle - heading))
+        )
+
+    bias = 0.5 * (radius(left) - radius(right)) / np.maximum(0.2, np.cos(half))
+    delta = point + dt[:, None] * velocity - data[:, 4:6]
+    errors = bias - np.sum(normals * delta, axis=1)
+    sigma = 0.12 + 0.003 * np.sqrt(np.sum(delta * delta, axis=1))
+    precision = 1 / np.square(sigma)
+    axis = normals[-1]
+    c = normals @ axis
+    c2 = c * c
+    for iteration in range(2):
+        # Weighted fit of e_i = c_i * (offset + t_i * rate).
+        mass = precision @ c2 + 1.0
+        cross = precision @ (c2 * dt)
+        moment = precision @ (c2 * dt**2) + 0.13
+        b0 = precision @ (c * errors)
+        b1 = precision @ (c * dt * errors)
+        det = mass * moment - cross * cross
+        offset = (b0 * moment - b1 * cross) / det
+        rate = (b1 * mass - b0 * cross) / det
+        residual = abs(errors - c * (offset + dt * rate))
+        if iteration == 0:
+            precision *= np.minimum(1.0, 1.6 * sigma / np.maximum(0.03, residual))
+    rate_sigma = float(np.sqrt(mass / det))
+    scatter = float(np.mean(residual))
+    trust = 1.0 / (1.0 + (rate_sigma / 1.5) ** 2 + (scatter / 0.32) ** 2)
+    return axis, offset, rate, trust
+
+
 def hypotheses(data, size, yaw, speed):
     """Fit two short histories, using the most recent exposure as the epoch.
 
