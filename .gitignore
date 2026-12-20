@@ -72,6 +72,8 @@
 !/src/.orbit-review/rigfit/splat.cu
 !/src/.orbit-review/rigfit/tri.py
 !/src/audit_hw4_aligned.py
+!/src/audit_hw4_path.py
+!/src/audit_hw4_pixels.py
 !/src/calibrate_hw4_road.py
 !/src/chase_car.py
 !/src/check_hw4_road_pixels.py
@@ -85,6 +87,7 @@
 !/src/export_hw4_aligned.py
 !/src/export_hw4_continuity.py
 !/src/export_hw4_motion.py
+!/src/export_hw4_path.py
 !/src/export_hw4_viewer_objects.py
 !/src/fit_hw4_gaussians.py
 !/src/fit_hw4_left_yellow.py
@@ -94,7 +97,9 @@
 !/src/gs_drive_inputs.py
 !/src/hw4_approved_road.py
 !/src/hw4_auto_paint.py
+!/src/hw4_bearing_fit.py
 !/src/hw4_camera_clock.py
+!/src/hw4_causal_motion.py
 !/src/hw4_colmap_gaussians.py
 !/src/hw4_colmap_rig.py
 !/src/hw4_detection_audit.py
@@ -184,6 +189,7 @@
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/manual_road/adjust.css
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/manual_road/adjust.js
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/motion_view.js
+!/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/path_view.js
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/stable_view.js
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/viewer_ui.css
 !/src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/fixed_calibration/joint_fit/viewer_ui.js
@@ -270,6 +276,7 @@
 !/src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_surface.mjs
 !/src/test_hw4_aligned.py
 !/src/test_hw4_camera_clock.py
+!/src/test_hw4_causal_motion.py
 !/src/test_hw4_detection_audit.py
 !/src/test_hw4_ego_dynamics.py
 !/src/test_hw4_hold.py

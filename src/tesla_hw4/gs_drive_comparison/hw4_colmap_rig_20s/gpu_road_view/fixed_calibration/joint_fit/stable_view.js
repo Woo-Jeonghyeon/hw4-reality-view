@@ -28,7 +28,7 @@ const stableVehicleUI=(()=>{
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
     select.onchange=()=>{
       preferred=select.value||null;
-      if(preferred&&['adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(preferred&&['kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
       if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
       alignedReview.clear();update();
     };
@@ -125,6 +125,7 @@ const stableVehicleUI=(()=>{
     }
     const focus=preferred?all.find(o=>String(o.id)===preferred):all[0];
     alignedReview.describe(k,preferred);
+    pathReview.describe(k,focus);
     if(preferred&&!focus){
       if(![...select.options].some(o=>o.value===preferred))select.add(new Option('#'+preferred+'  ·  현재 없음',preferred));
     }
@@ -147,13 +148,14 @@ const stableVehicleUI=(()=>{
     const target=alignedReview.sourceId(preferred,offset);
     const focus=!offset&&by('motionCompare').checked?
       (target?objects.find(o=>String(o.id)===target):null):describe(objects,k);
-    if(!labels?.checked||!objects.length||bar.hidden)return;
+    if(!labels?.checked||!objects.length||bar.hidden||pathReview.magnified())return;
     if(preferred&&by('motionCompare').checked&&by('motionMode').value==='adaptive')return;
     const used=[];
     overlay.save();
     overlay.font='bold 12px "Malgun Gothic", sans-serif';
     overlay.textAlign='left';overlay.textBaseline='alphabetic';
-    const sorted=[...objects].sort((a,b)=>Number(b===focus)-Number(a===focus)||
+    const candidates=preferred&&pathReview.owns(by('motionMode').value)?objects.filter(o=>o===focus):objects;
+    const sorted=[...candidates].sort((a,b)=>Number(b===focus)-Number(a===focus)||
       Number(!!b.bridged)-Number(!!a.bridged)||a.id-b.id);
     for(const o of sorted){
       const p=world(o.pose[0],o.pose[1],o.body.size[2],index).map((v,i)=>v-c.eye[i]);

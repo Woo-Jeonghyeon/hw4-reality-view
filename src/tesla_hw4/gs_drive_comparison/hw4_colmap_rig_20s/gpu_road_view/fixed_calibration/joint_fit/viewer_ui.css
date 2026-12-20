@@ -236,3 +236,21 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #photoTruck{display:block;width:100%;margin:0 0 6px;font-size:13px;color:#a6f3de;background:#122d2c;border:1px solid #345754;border-radius:7px;padding:7px}
 .viewer #photoTruck:hover{background:#204741}
 .viewer #photoTruck[hidden]{display:none}
+/* Current-exposure motion comparison */
+.viewer :is(#pathExamples,#pathReading,#pathClose)[hidden]{display:none}
+.viewer #pathExamples,.viewer #pathReading{display:flex;align-items:center;gap:7px 10px;flex-wrap:wrap;font-size:13px}
+.viewer #pathExamples{padding:4px 0 9px}
+.viewer #pathExamples strong{color:var(--accent);font-weight:600}
+.viewer #pathExamples button{font-size:13px;padding:7px 10px}
+.viewer #pathExamples #pathClose{margin-left:auto;color:var(--accent)}
+.viewer #pathReading{padding:10px 13px;background:var(--panel);border-radius:8px;margin-bottom:10px;font-variant-numeric:tabular-nums}
+.viewer #pathReading span,.viewer #pathReading small{color:var(--muted);margin-right:8px}
+.viewer #pathReading b{color:#ffd48d}
+.viewer #pathReading b+b{color:var(--accent)}
+.viewer #pathReading small{font-size:12px}
+
+.viewer :is(#pathZoom,#pathSlow)[hidden]{display:none}
+.viewer #pathZoom:not([hidden]){display:block;width:100%;height:auto;margin-bottom:8px;border-radius:8px}
+.viewer #pathExamples label{display:flex;align-items:center;gap:5px}
+.viewer #pathExamples input{accent-color:var(--accent)}
+.viewer #pathSlow[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}

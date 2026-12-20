@@ -71,11 +71,8 @@ const alignedReview=(()=>{
     return ref;
   }
 
-  function buildAdaptive(db,clock,rig,hash,raw){
-    const {frames,decisions,corrections,minimum}=db.adaptive;
-    if(!(minimum>0&&minimum<1)||[decisions,frames,corrections].some(l=>l.length!==db.frames.length))
-      throw Error('차량별 예측 기록의 길이 또는 기준을 확인하세요.');
-    const maps=decisions.map((group,k)=>{
+  function decisionMaps(db,decisions){
+    return decisions.map((group,k)=>{
       const map=new Map();
       for(const d of group){
         const [id,,last,p,lateral,depth,support,reason]=d;
@@ -86,6 +83,22 @@ const alignedReview=(()=>{
       }
       return map;
     });
+  }
+
+  function checkMotionPair(db,clock){
+    const {minimum,decisions}=db.hold;
+    if(!(minimum>0&&minimum<1)||decisions.length!==db.frames.length)
+      throw Error('차량 유지 기록을 확인하세요.');
+    const hold={maps:decisionMaps(db,decisions),minimum};
+    validate(db,clock,hold);
+    validate({...db,frames:db.fit.frames},clock,hold);
+  }
+
+  function buildAdaptive(db,clock,rig,hash,raw){
+    const {frames,decisions,corrections,minimum}=db.adaptive;
+    if(!(minimum>0&&minimum<1)||[decisions,frames,corrections].some(l=>l.length!==db.frames.length))
+      throw Error('차량별 예측 기록의 길이 또는 기준을 확인하세요.');
+    const maps=decisionMaps(db,decisions);
     const surfaces=frames.map((rows,k)=>{
       const old=db.frames[k];
       if(old.filter(r=>!r[12]).length!==rows.filter(r=>!r[12]).length)
@@ -199,7 +212,7 @@ const alignedReview=(()=>{
       if(locked())return;
       stop();at(playbackTime(Number(scrub.value)));
     };
-    by('traceSlow').onclick=toggleLoop;
+    by('traceSlow').onclick=()=>toggleLoop();
     by('tracePrev').onclick=()=>seekEvent(-1);
     by('traceNext').onclick=()=>seekEvent(1);
     note=document.createElement('span');note.id='alignedNote';note.hidden=true;
@@ -214,20 +227,21 @@ const alignedReview=(()=>{
   }
   function cancelLoop(){
     if(!loop)return;
+    const path=loop.path;
     loop=null;
-    const btn=by('traceSlow');
+    const btn=by(path?'pathSlow':'traceSlow');
     btn.setAttribute('aria-pressed','false');
-    btn.textContent='현재 구간 ¼배속 반복';
+    btn.textContent=path?'¼배속 반복':'현재 구간 ¼배속 반복';
     by('traceWindow').textContent='';
   }
-  function toggleLoop(){
+  function toggleLoop(path=false){
     if(locked())return;
     if(loop){stop();update();return;}
     const k=playbackIndex(frame);
     stop();
     const first=Math.max(0,k-18),last=Math.min(playFrames-1,k+18);
-    loop={first,last,next:0};
-    const btn=by('traceSlow');
+    loop={first,last,next:0,path};
+    const btn=by(path?'pathSlow':'traceSlow');
     btn.setAttribute('aria-pressed','true');
     btn.textContent='반복 멈춤';
     by('traceWindow').textContent=(first/playHz).toFixed(2)+' – '+(last/playHz).toFixed(2)+'초 · ¼배속';
@@ -239,7 +253,7 @@ const alignedReview=(()=>{
   function replayStep(now){
     if(!playing||!loop)return;
     // A slow GPU must still show every intervening frame exactly once.
-    if(locked()||by('stableReview').hidden||by('alignedTrace').hidden){stop();return;}
+    if(locked()||by('stableReview').hidden||(loop.path?by('pathSlow').hidden:by('alignedTrace').hidden)){stop();return;}
     if(!drawing&&!dirty&&document.body.dataset.rendered===String(frame)){
       if(!loop.next)loop.next=now+4000/playHz;
       if(now>=loop.next){
@@ -284,7 +298,7 @@ const alignedReview=(()=>{
       for(const b of holdPanel.querySelectorAll('button'))
         b.setAttribute('aria-pressed',String(adaptive&&b.id==='hold_'+activeSample?.[0]));
     }
-    by('stableExamplesOld').hidden=enabled;
+    by('stableExamplesOld').hidden=enabled||pathReview.owns(kind);
     note.hidden=!enabled;
     if(!enabled||!by('stableLabels').checked)by('alignedTrace').hidden=true;
     for(const button of panel.querySelectorAll('button')){
@@ -422,11 +436,11 @@ const alignedReview=(()=>{
   function openRequested(){
     if(linkOpened||!panel)return;
     const name=new URLSearchParams(location.search).get('review');
-    const btn=by('hold_'+name)||by('track_'+name);
+    const btn=by('path_'+name)||by('hold_'+name)||by('track_'+name);
     if(!btn)return;
     linkOpened=true;
     requestAnimationFrame(()=>{if(!locked())btn.click();else linkOpened=false});
   }
   function clear(){activeSample=null;savedKey=null;}
-  return {prepare,sync,sourceId,describe,finish,openRequested,clear,cancelLoop};
+  return {prepare,toggleLoop,checkMotionPair,sync,sourceId,describe,finish,openRequested,clear,cancelLoop};
 })();

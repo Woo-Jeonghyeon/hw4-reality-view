@@ -120,6 +120,39 @@ Across all six cameras, there were 450 internal gaps between appearances of the 
 
 The evaluation reads later observations only after export rows have been computed. Reappearance under the same ID measures display continuity. It cannot verify physical identity or 3D accuracy.
 
+### Causal vehicle motion
+
+The [motion estimator](../src/hw4_causal_motion.py) asks whether successive views of a fixed-size body fit a parked vehicle or a moving one. It fits [camera bearings](../src/hw4_bearing_fit.py) over a rolling history of up to 1.05 seconds. A stationary estimate needs enough change in viewpoint to constrain depth. Nearby parked tracks can lend support. Consistent motion releases the stationary fit. For moving vehicles, the estimator damps sideways motion more strongly than forward motion. A prediction never becomes a new measurement.
+
+**Controlled comparison.** Both panels use the same adaptive visibility policy, physical camera models, masks, IDs, body sizes, and measured ego motion during association. The earlier adaptive replay used a different ego reference, so we rebuilt the control. Both panels show 8,071 vehicle appearances across 600 ticks, including 1,684 predictions. That preserves brief gaps, duplicate IDs and misdetections in both panels. In the local viewer, open `joint_fit.html?review=start` for the full comparison, `?review=parking` for the parked row or `?review=passing` for oncoming traffic. The assets stay local.
+
+| Check over 20 s | Control | Motion fit |
+|---|---:|---:|
+| Parked row on the right, median world displacement over 0.2 s | 75.0 cm | 41.2 cm |
+| Passing vehicles on the left, median lateral deviation over 0.2 s | 4.05 cm | 2.14 cm |
+| All tracks, 95th percentile lateral deviation | 18.47 cm | 12.23 cm |
+| Same-camera image motion disagreement over 0.2 s, 95th percentile | 11.38 px | 9.75 px |
+| Current box reprojection residual, 95th percentile | 12.45 px | 12.38 px |
+| Constant-velocity forecast residual 0.2 s later, 95th percentile | 18.68 px | 19.20 px |
+
+The first two rows use manually reviewed groups of 40 parked and 11 moving track segments. IDs may split, so these counts do not measure unique vehicles. The groups contribute 1,788 and 801 overlapping windows with all seven ticks present. The lateral metric measures how far the middle position departs from the line between endpoints along the ego vehicle’s lateral axis. A real change in direction can increase it. The [image check](../src/audit_hw4_pixels.py) compares the projected motion with the motion of tracked image features in 3,752 same-camera pairs. The estimator never receives those features, group memberships or later observations used by the [scorer](../src/audit_hw4_path.py).
+
+Smoother motion can still mean lag or a wrong depth. The short forecast got slightly worse and parked vehicles still drift. In a separate 20-second interval of the same recording, the 95th percentile lateral deviation fell from 8.92 to 5.93 cm while the current reprojection residual moved from 12.89 to 12.91 px. These checks have no surveyed 3D ground truth. Playback uses precomputed calibration, synchronization and a scene trained offline. The causal constraint applies to vehicle updates after synchronization. The presentation rate does not measure inference throughput.
+
+After [aligning exposures](#align-vehicle-exposures-and-review-handoffs) and preparing the adaptive assets, run these commands from `src/` with the external data in place. The exporter replays truncated histories and checks that earlier poses are unchanged.
+
+```powershell
+$work = '.orbit-review/vehicle_stability/aligned'
+$view = 'tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view'
+$out = "$view/fixed_calibration/joint_fit/causal_vehicle_data.js"
+python -B export_hw4_aligned.py --telemetry-association --adaptive --clock "$work/clock.json" --cache "$work/drive.gz" --audit "$work/telemetry.json.gz" --output "$work/telemetry.js"
+python -B export_hw4_path.py --audit "$work/telemetry.json.gz" --source "$work/telemetry.js" --output "$out" --report "$work/motion.json" --prefix 36 177 359 493
+python -B audit_hw4_pixels.py --audit "$work/telemetry.json.gz" --cache "$work/drive.gz" --viewer "$out" --report "$work/image-motion.json"
+python -B -m unittest test_hw4_causal_motion
+```
+
+By default, the reports cover all eligible vehicles. To evaluate subsets, pass `--labels` to the last two scoring scripts with a local JSON object mapping each group name to an array of `[track_id, segment]` pairs. The labels stay out of the public release.
+
 ### Adaptive vehicle visibility
 
 When a 3D measurement drops out, the viewer now decides at each exposure whether to keep drawing that vehicle. The [previous replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-631d027) allowed two input ticks for motion alone and six with supporting evidence. Both paths in the new viewer receive the same 6,384 measurements, 352 track segments and 20,120 detections from six cameras. They share calibration, vehicle dimensions, scene geometry and the presentation clock.

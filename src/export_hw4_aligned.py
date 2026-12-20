@@ -210,7 +210,8 @@ class AlignedVehicles:
                  round(float(r[16]), 5), r[17]] for r in shown]
 
 
-def generate(replay, timeline, db, models, offsets, detector, *, review_only=False, adaptive=False):
+def generate(replay, timeline, db, models, offsets, detector, *, review_only=False, adaptive=False,
+             telemetry_association=False):
     from evaluate_hw4_stability import pack_surfaces
     seq = replay.frames
     fps = timeline['fps']
@@ -219,11 +220,21 @@ def generate(replay, timeline, db, models, offsets, detector, *, review_only=Fal
     original, decisions, corrections = [], [], []
     frames, surfaces, observations, times, stamps, egos = [], [], [], [], [], []
     by_reason = Counter()
+    origin = None
     for k, s in enumerate(seq):
         start = perf_counter()
         ego = clock.advance(s)
         egos.append(ego)
-        if review_only:
+        if telemetry_association:
+            # The scene's fixed lane prior is referenced to the start of the
+            # clip. The observer also integrates pre-roll to initialise rates.
+            # Remove that translation once, using only the first exposure.
+            pose = ego.pose()
+            if origin is None:
+                origin = pose[:2].copy()
+            pose[:2] -= origin
+            replay.ego[k] = pose
+        elif review_only:
             replay.ego[k] = ego.pose()
         images, sources = exposures(replay.streams, s, offsets)
         read = perf_counter()
@@ -282,8 +293,11 @@ def generate(replay, timeline, db, models, offsets, detector, *, review_only=Fal
         doc['frames'] = original
         doc['adaptive'] = dict(frames=frames, corrections=corrections, **audit['hold'])
     audit.update(metrics=metrics, images=observations, config=config,
-                 telemetry_pose=review_only, control=run.control is not None)
-    if run.control is None:
+                 telemetry_pose=review_only or telemetry_association, control=run.control is not None)
+    if telemetry_association:
+        doc['telemetry_pose'] = True
+        doc['origin'] = audit['origin'] = 'first-exposure'
+    if run.control is None and not telemetry_association:
         # All forward measurements are complete before the optional,
         # independently labelled offline comparison is constructed.
         from hw4_stationary_fit import review_layer
@@ -317,9 +331,13 @@ def main():
                         help='audit the previous tracker using identical mask exposures')
     parser.add_argument('--adaptive', action='store_true',
                         help='compare per-vehicle confidence with the standard aligned replay')
+    parser.add_argument('--telemetry-association', action='store_true',
+                        help='use causal telemetry even for 3D association, skip offline anchor analysis')
     args = parser.parse_args()
     if args.control and args.adaptive:
         parser.error('--control and --adaptive select different trackers')
+    if args.telemetry_association and not args.adaptive:
+        parser.error('--telemetry-association requires --adaptive')
     if (args.output is None) != (args.check_start is not None or args.control):
         parser.error('provide --output only for the new viewer replay, use --control or --check-start for audits')
     paths = [p.resolve() for p in (args.clock, args.audit, args.cache, args.output) if p]
@@ -336,6 +354,7 @@ def main():
         if hold:
             delta = args.check_start - replay.frames[0]
             replay.frames = [s + delta for s in replay.frames]
+        if hold or args.telemetry_association:
             replay.ego = [None] * len(replay.frames)
         capture = fingerprint(replay.streams, report['start'], report['stop'])
         offsets = verify(report, db['rig_sha256'], capture, replay.frames[0])
@@ -345,7 +364,8 @@ def main():
                       detectors={c:('m' if c == 'back' else 'n') for c in CAMERAS})
         with Segmenter(args.cache, config, args.device) as detector:
             doc, audit = generate(replay, timeline, db, models, offsets, detector,
-                                  review_only=hold, adaptive=args.adaptive)
+                                  review_only=hold, adaptive=args.adaptive,
+                                  telemetry_association=args.telemetry_association)
         save(args.audit, encode(audit), compress=True)
         if args.output:
             save(args.output, 'window.hw4AlignedVehicles='+encode(doc)+';')
