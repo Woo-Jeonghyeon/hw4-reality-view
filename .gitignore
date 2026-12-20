@@ -112,6 +112,7 @@
 !/src/hw4_gpu_road_export.py
 !/src/hw4_ground_spacing.py
 !/src/hw4_ground_spacing_metrics.py
+!/src/hw4_hold.py
 !/src/hw4_hybrid_observations.py
 !/src/hw4_lane_fragments.py
 !/src/hw4_left_history_patch.py
@@ -271,6 +272,7 @@
 !/src/test_hw4_camera_clock.py
 !/src/test_hw4_detection_audit.py
 !/src/test_hw4_ego_dynamics.py
+!/src/test_hw4_hold.py
 !/src/test_hw4_near_vehicles.py
 !/src/test_hw4_stable_vehicles.py
 !/src/test_hw4_vehicle_continuity.py

@@ -17,6 +17,7 @@ import numpy as np
 
 from hw4_camera_clock import CAMERAS, fingerprint, verify
 from hw4_ego_dynamics import DynamicsFilter, EgoClock, paint_groups, relative_output
+from hw4_hold import MIN_SUPPORT
 from hw4_near_vehicles import NearTracker, features
 from hw4_stable_vehicles import BodyLedger, Stabilizer
 from hw4_trajectory import Trajectory
@@ -113,14 +114,18 @@ class Segmenter:
 class AlignedVehicles:
     """Own the filter state and the immutable shape ledger for this replay."""
 
-    def __init__(self, models, *, control=False):
+    def __init__(self, models, *, control=False, adaptive=False):
+        if control and adaptive:
+            raise ValueError('adaptive visibility requires aligned exposures and trajectories')
         self.models = models
         self.segments = DynamicsFilter()
         self.ledger = BodyLedger()
         self.stable = Stabilizer()
         self.near = NearTracker()
         self.motion = Trajectory(models)
-        self.visibility = Visibility(models)
+        self.visibility = Visibility(models, adaptive=adaptive)
+        self.reference = Visibility(models) if adaptive else None
+        self.original = None
         self.bodies = {}
         self.control = None
         self.prior = {}
@@ -176,7 +181,14 @@ class AlignedVehicles:
         gray = {c: cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) for c, im in images.items()}
         if self.control is None:
             measured = self.motion.step(ego, delay, rows, self.bodies, groups, gray)
-            shown = self.visibility.step(ego, delay, measured, self.bodies, packet['image_tracks'], gray)
+            inputs = (ego, delay, measured, self.bodies, packet['image_tracks'], gray)
+            covariances = None
+            if self.reference is not None:
+                # Both policies consume the exact same unrounded measurements.
+                # Each has its own visibility history and re-entry offsets.
+                self.original = self.pack(self.reference.step(*inputs))
+                covariances = {tuple(r[:2]): self.motion.tracks[tuple(r[:2])].cov for r in measured}
+            shown = self.visibility.step(*inputs, covariances)
         else:
             # Run the previous forward tracker at the same camera times for
             # a controlled comparison, never as an input to the new tracker.
@@ -190,16 +202,21 @@ class AlignedVehicles:
                 shown.append([*p[:2], *e[2:8], *p[8:10], *e[8:10],
                               1, p[13], 'predict', p[15], 0., 'legacy'])
             self.prior = {i:r for i,r in self.prior.items() if i in self.control.tracks}
+        return self.pack(shown)
+
+    @staticmethod
+    def pack(shown):
         return [[*r[:2], *[round(float(x), 6) for x in r[2:12]], *r[12:16],
                  round(float(r[16]), 5), r[17]] for r in shown]
 
 
-def generate(replay, timeline, db, models, offsets, detector, *, review_only=False):
+def generate(replay, timeline, db, models, offsets, detector, *, review_only=False, adaptive=False):
     from evaluate_hw4_stability import pack_surfaces
     seq = replay.frames
     fps = timeline['fps']
     clock = EgoClock.recording(seq)
-    run = AlignedVehicles(models, control=replay.links is None)
+    run = AlignedVehicles(models, control=replay.links is None, adaptive=adaptive)
+    original, decisions, corrections = [], [], []
     frames, surfaces, observations, times, stamps, egos = [], [], [], [], [], []
     by_reason = Counter()
     for k, s in enumerate(seq):
@@ -217,8 +234,29 @@ def generate(replay, timeline, db, models, offsets, detector, *, review_only=Fal
         dt = max(0., k/fps - (s-seq[0])/36.)
         rows = run.step(packet, masks, images, ego, dt)
         filtered = perf_counter()
+        base = run.original if adaptive else rows
+        if adaptive:
+            original.append(base)
+            decisions.append(run.visibility.decisions)
+            if [r[:2] for r in rows if not r[12]] != [r[:2] for r in base if not r[12]]:
+                raise ValueError('visibility policy changed a measured identity')
         if not review_only and replay.links is not None:
-            surfaces.append(pack_surfaces(rows, packet['objects'], db['frames'][k], run.bodies, models))
+            args = (packet['objects'], db['frames'][k], run.bodies, models)
+            surfaces.append(pack_surfaces(base, *args))
+            if adaptive:
+                # Re-entry offsets affect the texture projection. Share the
+                # original image pixels and record only changed projections.
+                delta = {}
+                changed = [j for j,r in enumerate(rows) if not r[12] and r[5:8] != base[j][5:8]]
+                if changed:
+                    patches = pack_surfaces([rows[j] for j in changed], *args)
+                    for j, patch in zip(changed, patches):
+                        old = surfaces[-1][j]
+                        if patch is None or old is None:
+                            delta[j] = patch
+                        else:
+                            delta[j] = {k:v for k,v in patch.items() if k not in ('rgba','ref')}
+                corrections.append(delta)
         by_reason.update(row[17] for row in rows)
         observations.append(packet['image_tracks'])
         stamps.append(sources)
@@ -239,13 +277,18 @@ def generate(replay, timeline, db, models, offsets, detector, *, review_only=Fal
                        ('read', 'segmentation_or_cache', 'association', 'motion', 'surface'),
                        np.round(np.median(times, axis=0), 3).tolist())))
     audit = {k:v for k,v in doc.items() if k != 'surfaces'}
+    if adaptive:
+        audit['hold'] = dict(minimum=MIN_SUPPORT, decisions=decisions)
+        doc['frames'] = original
+        doc['adaptive'] = dict(frames=frames, corrections=corrections, **audit['hold'])
     audit.update(metrics=metrics, images=observations, config=config,
                  telemetry_pose=review_only, control=run.control is not None)
     if run.control is None:
         # All forward measurements are complete before the optional,
         # independently labelled offline comparison is constructed.
         from hw4_stationary_fit import review_layer
-        doc['stationary'] = review_layer(audit, egos, models, surfaces or None)
+        reference = dict(audit, frames=original) if adaptive else audit
+        doc['stationary'] = review_layer(reference, egos, models, surfaces or None)
         metrics['offline_review'] = doc['stationary']['summary']
     return doc, audit
 
@@ -272,7 +315,11 @@ def main():
     parser.add_argument('--check-start', type=int, help='telemetry-only holdout at this stamp, no viewer')
     parser.add_argument('--control', action='store_true',
                         help='audit the previous tracker using identical mask exposures')
+    parser.add_argument('--adaptive', action='store_true',
+                        help='compare per-vehicle confidence with the standard aligned replay')
     args = parser.parse_args()
+    if args.control and args.adaptive:
+        parser.error('--control and --adaptive select different trackers')
     if (args.output is None) != (args.check_start is not None or args.control):
         parser.error('provide --output only for the new viewer replay, use --control or --check-start for audits')
     paths = [p.resolve() for p in (args.clock, args.audit, args.cache, args.output) if p]
@@ -297,7 +344,8 @@ def main():
                       weights={k:SHA[k] for k in ('m','n')},
                       detectors={c:('m' if c == 'back' else 'n') for c in CAMERAS})
         with Segmenter(args.cache, config, args.device) as detector:
-            doc, audit = generate(replay, timeline, db, models, offsets, detector, review_only=hold)
+            doc, audit = generate(replay, timeline, db, models, offsets, detector,
+                                  review_only=hold, adaptive=args.adaptive)
         save(args.audit, encode(audit), compress=True)
         if args.output:
             save(args.output, 'window.hw4AlignedVehicles='+encode(doc)+';')

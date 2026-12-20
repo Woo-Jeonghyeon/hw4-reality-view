@@ -104,6 +104,12 @@ def experiment(states, audits, samples):
     return results
 
 
+def check_pair(a,b):
+    """Compare consecutive policies on identical input masks and camera times."""
+    if ('hold' in a or b['control'] or a['control'] == ('hold' in b)):
+        raise ValueError('compare legacy to aligned, or aligned to adaptive')
+
+
 def main():
     import cv2
     from export_hw4_motion import load_replay, VIEW
@@ -116,7 +122,8 @@ def main():
     audits = [read_file(f) for f in (args.control, args.audit)]
     a,b = audits
     db, timeline, models = load_replay(VIEW)
-    if (not args.cache.is_file() or not a['control'] or b['control']
+    check_pair(a,b)
+    if (not args.cache.is_file()
             or a['telemetry_pose'] or b['telemetry_pose'] or b['seq'] != db['seq']
             or b['rig'] != db['rig_sha256'] or b['fps'] != timeline['fps']
             or any(a[p] != b[p] for p in ('seq','stamps','rig','config','offsets','fps'))):
@@ -130,7 +137,8 @@ def main():
             replay = Replay(None, joint_centers=True, link_views=not doc['control'])
             readers.append(replay.streams)
             replay.streams = dict.fromkeys(replay.streams)
-            states.append((replay, AlignedVehicles(models, control=doc['control'])))
+            tracker = AlignedVehicles(models, control=doc['control'], adaptive='hold' in doc)
+            states.append((replay, tracker))
 
         def samples(detector):
             clock = EgoClock.recording(b['seq'])
@@ -143,6 +151,9 @@ def main():
                 yield images, masks, clock.advance(stamp), delay
         with Segmenter(args.cache, b['config'], None) as detector:
             result = experiment(states, audits, samples(detector))
+        if 'hold' in b:
+            result = {h: {k.replace('aligned_', 'adaptive_').replace('previous_', 'aligned_'):v
+                          for k,v in counts.items()} for h,counts in result.items()}
         print(json.dumps(result, indent=2))
     finally:
         for group in readers:

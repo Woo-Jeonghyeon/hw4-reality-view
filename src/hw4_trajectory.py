@@ -177,6 +177,12 @@ class State:
     shown: np.ndarray
 
 
+def acceleration_noise(heading):
+    """World-frame spectral density used in measurement and gap prediction."""
+    axes = rot(heading)
+    return axes @ np.diag([1.2**2, 4.**2]) @ axes.T
+
+
 def update_motion(last, dt, point, heading, noise, speed):
     """World CV model with anisotropic process noise and a soft side-slip prior."""
     axes = rot(heading)
@@ -189,7 +195,7 @@ def update_motion(last, dt, point, heading, noise, speed):
     f[0,2] = f[1,3] = dt
     x = f@last.x
     cov = f@last.cov@f.T
-    q = axes@np.diag([1.2**2,4.**2])@axes.T
+    q = acceleration_noise(heading)
     cov[:2,:2] += q*(dt**3/3)
     cov[2:,2:] += q*dt
     cov[:2,2:] += q*(dt**2/2)

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+import hw4_hold
 from hw4_frame_tracking import box_points, project
 from hw4_vehicle_continuity import overlap
 from hw4_vehicle_motion import local_pose, rot, world_pose
@@ -20,6 +21,7 @@ class View:
     box: np.ndarray
     interior: np.ndarray
     whole: bool
+    score: float = .5
 
 
 @dataclass
@@ -32,6 +34,7 @@ class Memory:
     count: int
     views: list
     live: bool = True
+    belief: hw4_hold.Belief = None
 
 
 @dataclass
@@ -52,7 +55,7 @@ def snapshot(camera, obs, gray):
     sample = gray[y+v:b-v, x+u:r-u]
     whole = min(x, y, gray.shape[1]-r, gray.shape[0]-b) >= 3
     patch = sample.copy() if min(w,h) >= 9 and sample.size and sample.std() >= 5. else None
-    return View(camera, obs['id'], np.array([x,y,r,b],float), patch, whole)
+    return View(camera, obs['id'], np.array([x,y,r,b],float), patch, whole, obs.get('score',.5))
 
 
 def iou(a,b):
@@ -147,15 +150,21 @@ def qualify(track, elapsed, proof):
 
 
 class Visibility:
-    def __init__(self, models):
+    def __init__(self, models, *, adaptive=False):
         self.models = models
         self.tracks = {}
         self.stamp = None
         self.rejoin = Rejoin()
+        self.adaptive = adaptive
+        self.decisions = []
 
-    def step(self, ego, delay, measured, bodies, images, grey):
+    def step(self, ego, delay, measured, bodies, images, grey, covariances=None):
         if self.stamp is not None and self.stamp >= ego.seq:
             raise ValueError('visibility clock must advance')
+        if self.adaptive and (covariances is None or set(covariances) != {tuple(r[:2]) for r in measured}):
+            raise ValueError('one filter covariance per measured ID and segment is required')
+        self.decisions = []
+        reasons = {}
         self.stamp = ego.seq
         visible = {r[0] for r in measured}
         if len(visible) != len(measured):
@@ -172,17 +181,23 @@ class Visibility:
                 raise ValueError('expected current 3D measurements only')
             prior = self.tracks.get(i)
             count = 1
-            if prior and prior.row[1] == segment and ego.seq-prior.row[15] <= 9:
+            if prior and prior.row[1] == segment and (ego.seq-prior.row[15] <= 9 or
+                                                      self.adaptive and prior.live):
                 count += prior.count
+            else:
+                prior = None
             size = np.array(bodies[f'{i}/{segment}']['size'])
             center,yaw = world_pose(r[5:8],ego.pose())
             speed = np.zeros(2) if r[13]=='stopped' else np.array(r[8:10])
             self.tracks[i] = Memory(r,center,yaw,speed,size,count,snapshots.get(i,[]))
+            if self.adaptive:
+                hw4_hold.measure(self.tracks[i], prior, ego, delay, covariances[i,segment])
+                reasons[i] = 'observed'
             occupied.append((r[5:8],size))
         choices = []
         for i, track in list(self.tracks.items()):
             gap = ego.seq-track.row[15]
-            if gap > 8:
+            if gap > 8 and not (self.adaptive and track.live):
                 del self.tracks[i]
                 continue
             if not track.live or i in visible:
@@ -190,9 +205,13 @@ class Visibility:
             xy = track.center+track.speed*(gap/36.)
             pose = local_pose(xy,track.yaw,ego.pose())
             proof = observe(track,pose,self.models,images,grey,visible)
-            label = qualify(track,gap,proof)
-            if not label and gap <= 6 and not proof.conflict and transition(track,pose,self.models):
-                label = 'seam'
+            if self.adaptive:
+                seam = not proof.conflict and transition(track,pose,self.models)
+                label, reasons[i] = hw4_hold.predict(track, ego, delay, proof, seam)
+            else:
+                label = qualify(track,gap,proof)
+                if not label and gap <= 6 and not proof.conflict and transition(track,pose,self.models):
+                    label = 'seam'
             if not label:
                 track.live = False
                 continue
@@ -206,6 +225,7 @@ class Visibility:
                     for p,size in occupied if np.hypot(pose[0]-p[0],pose[1]-p[1]) <
                     .5*(np.hypot(*track.size[:2])+np.hypot(*size[:2])))):
                 track.live = False
+                reasons[i] = 'occupied'
                 continue
             if proof.mask is not None:
                 used.add(proof.mask)
@@ -225,9 +245,13 @@ class Visibility:
                 track = self.tracks[row[0]]
                 if any(collides(row,track.size,b,self.tracks[b[0]].size) for b in final):
                     track.live = False
+                    reasons[row[0]] = 'occupied'
                     self.rejoin.last.pop(tuple(row[:2]),None)
                     continue
             final.append(row)
+        if self.adaptive:
+            self.decisions = [self.tracks[i].belief.record(self.tracks[i], reason)
+                              for i, reason in reasons.items()]
         return final
 
 

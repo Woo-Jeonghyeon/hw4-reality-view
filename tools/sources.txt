@@ -104,6 +104,7 @@ hw4_front_road.py
 hw4_gpu_road_export.py
 hw4_ground_spacing.py
 hw4_ground_spacing_metrics.py
+hw4_hold.py
 hw4_hybrid_observations.py
 hw4_lane_fragments.py
 hw4_left_history_patch.py
@@ -260,6 +261,7 @@ test_hw4_aligned.py
 test_hw4_camera_clock.py
 test_hw4_detection_audit.py
 test_hw4_ego_dynamics.py
+test_hw4_hold.py
 test_hw4_near_vehicles.py
 test_hw4_stable_vehicles.py
 test_hw4_vehicle_continuity.py

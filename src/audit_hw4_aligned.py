@@ -96,13 +96,42 @@ def previous(view, saved):
     return a
 
 
+def check_hold(hold, k, stamp, rows):
+    """Require a valid decision and a live 3D anchor for every displayed pose."""
+    minimum = hold['minimum']
+    seen = set()
+    shown = {(r[0],r[1]):r for r in rows}
+    if not 0. < minimum < 1.:
+        raise ValueError('invalid support threshold')
+    for i,seg,last,p,side,depth,support,reason in hold['decisions'][k]:
+        key = (i,seg)
+        if (key in seen or not np.isfinite([p,side,depth,support]).all() or
+                not 0 <= support <= p <= 1 or min(side,depth)<0 or last>stamp):
+            raise ValueError('invalid confidence record')
+        seen.add(key)
+        row = shown.get(key)
+        if row is None:
+            if reason not in ('existence','uncertain','conflict','occupied','unconfirmed'):
+                raise ValueError('missing vehicle without suppression reason')
+        elif (row[15] != last or row[17] != reason or
+              (row[12] and support < minimum) or (not row[12] and reason!='observed')):
+            raise ValueError('inconsistent vehicle confidence or anchor')
+    if not shown.keys() <= seen:
+        raise ValueError('missing decision')
+
+
 class Run:
     def __init__(self, db, egos):
         self.db = db
         self.frames = []
         self.by_id = defaultdict(list)
         self.show = []
+        hold = db.get('hold')
+        if hold is not None and len(hold['decisions']) != len(db['seq']):
+            raise ValueError('confidence timebase mismatch')
         for k, (s, rows) in enumerate(zip(db['seq'], db['frames'], strict=True)):
+            if hold is not None:
+                check_hold(hold,k,s,rows)
             if s != egos[k].seq:
                 raise ValueError('invalid exposure')
             dt = max(0., k/db['fps']-(s-db['seq'][0])/36.)
@@ -120,7 +149,8 @@ class Run:
                 if db.get('timing') and not db.get('control') and r[12]:
                     old = self.frames[k-1].get(r[0]) if k else None
                     limit = 2 if r[17] == 'motion' else 6
-                    if (not old or old[1] != r[1] or old[15] != r[15] or not 0 < s-r[15] <= limit
+                    if (not old or old[1] != r[1] or old[15] != r[15] or s <= r[15]
+                            or (hold is None and s-r[15] > limit)
                             or r[17] not in ('mask', 'patch', 'motion', 'seam')):
                         raise ValueError('unbounded or unanchored prediction')
 
@@ -220,6 +250,57 @@ def checked_matches(first, second, cache, streams):
                             counts['before_only' if x else 'after_only' if y else 'neither'] += 1
                 history[c] = gray, points
     return paired, dict(cameras=cams, **counts)
+
+
+def matched_hold_intervals(before, after):
+    """Pair *all* intervals of the same measured ID and segment, without an age cutoff.
+
+    The independent camera correspondences below are a different, shorter-window
+    diagnostic. Here only the visibility policy may change. Display offsets after
+    re-observation may differ, so compare measurement keys and anchors, not poses.
+    """
+    for field in ('seq','fps','bodies','rig','stamps','offsets','config','images'):
+        if before.get(field) != after.get(field):
+            raise ValueError('unmatched visibility inputs: '+field)
+
+    def unpack(db):
+        seen, held = defaultdict(list), defaultdict(set)
+        ages = []
+        for k, (s, group) in enumerate(zip(db['seq'],db['frames'],strict=True)):
+            for row in group:
+                key = tuple(row[:2])
+                if row[12]:
+                    held[key].add(k)
+                    ages.append(s-row[15])
+                else:
+                    seen[key].append(k)
+        return seen, held, max(ages, default=0)
+
+    seen, a, old_age = unpack(before)
+    other, b, new_age = unpack(after)
+    if seen != other:
+        raise ValueError('visibility compared across different measured IDs or segments')
+    out = dict(intervals=0, recovered=0, lost=0, shortened=0, lengthened=0,
+               added_after_final=0, removed_after_final=0,
+               prior_max_age_ticks=old_age, max_age_ticks=new_age)
+    for key, ticks in seen.items():
+        for start, end in zip(ticks,ticks[1:]):
+            if end == start+1:
+                continue
+            out['intervals'] += 1
+            interior = set(range(start+1,end))
+            left, right = len(interior-a[key]), len(interior-b[key])
+            if left == right:
+                continue
+            if not right:
+                out['recovered'] += 1
+            elif not left:
+                out['lost'] += 1
+            else:
+                out['shortened' if right < left else 'lengthened'] += 1
+        out['added_after_final'] += sum(k > ticks[-1] for k in b[key]-a[key])
+        out['removed_after_final'] += sum(k > ticks[-1] for k in a[key]-b[key])
+    return out
 
 
 def shared_intervals(first, second, paired):
@@ -337,6 +418,8 @@ def main():
     report = dict(before=first.stats(), after=second.stats(), flow=flow,
                   shared_intervals=shared_intervals(first,second,matches),
                   paired=geometry(first,second,matches,egos,models))
+    if 'hold' in new and args.control and not old.get('control') and 'hold' not in old:
+        report['matched_hold_intervals'] = matched_hold_intervals(old,new)
     print(json.dumps(report, indent=2))
     if args.save:
         args.save.write_text(json.dumps(report, indent=2)+'\n', encoding='ascii')

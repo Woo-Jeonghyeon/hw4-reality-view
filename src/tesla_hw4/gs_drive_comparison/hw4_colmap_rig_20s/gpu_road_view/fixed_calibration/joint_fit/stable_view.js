@@ -28,7 +28,7 @@ const stableVehicleUI=(()=>{
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
     select.onchange=()=>{
       preferred=select.value||null;
-      if(preferred&&['aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(preferred&&['adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
       if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
       alignedReview.clear();update();
     };
@@ -148,6 +148,7 @@ const stableVehicleUI=(()=>{
     const focus=!offset&&by('motionCompare').checked?
       (target?objects.find(o=>String(o.id)===target):null):describe(objects,k);
     if(!labels?.checked||!objects.length||bar.hidden)return;
+    if(preferred&&by('motionCompare').checked&&by('motionMode').value==='adaptive')return;
     const used=[];
     overlay.save();
     overlay.font='bold 12px "Malgun Gothic", sans-serif';
