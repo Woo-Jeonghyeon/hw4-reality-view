@@ -114,10 +114,9 @@ input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;accent-color:#7dd
   <output id="motionStatus"></output>
 </div>
 <span id="calibrationVideo" hidden></span><span id="chaseVideo" hidden></span></div>
-<div class="tools"><button id="darkCar">14.13초 · 검은 차</button><button id="crossing">2.13초 · 교차로</button><label hidden><input type="checkbox" id="handoffOn"> 차량 전환 궤적 연결</label><button id="handoffJump" hidden>6초 · 차량 전환 비교</button><label>카메라 비교 시점 <select id="sourceCamera"><option value="chase">후방 상공</option><option value="front">전방</option><option value="left_pillar">왼쪽 필러</option><option value="right_pillar">오른쪽 필러</option></select></label>
+<div class="tools"><button id="darkCar">14.13초 · 검은 차</button><button id="crossing">2.13초 · 교차로</button><label hidden><input type="checkbox" id="handoffOn"> 차량 전환 궤적 연결</label><button id="handoffJump" hidden>6초 · 차량 전환 비교</button><label>카메라 비교 시점 <select id="sourceCamera"><option value="chase">후방 상공</option><option value="front">전방</option><option value="left_pillar">왼쪽 필러</option><option value="right_pillar">오른쪽 필러</option><option value="left_repeater">왼쪽 리피터</option><option value="right_repeater">오른쪽 리피터</option><option value="back">후방</option></select></label>
 <button id="cameraGap">9.17초 · 원거리 빈 곳</button><span id="roadStatus"></span></div>
 </details>
-<video hidden muted playsinline preload="none" id="sourceVideo"></video>
 <div id="compareTools">
 <label><input id="fixedDiff" type="checkbox">노면 보정 전후 비교</label>
 <button id="combinedRoad" type="button" aria-haspopup="dialog" aria-controls="alignPanel">6카메라 통합 비교</button>
@@ -143,7 +142,7 @@ input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;accent-color:#7dd
 <label title="기존 오른쪽 사진만 재투영합니다. 보도는 이후 관측도 쓰는 오프라인 실험입니다."><input id="heightOn" type="checkbox">사진 높이 적용 · 오프라인</label>
 <span role="status" id="compareState"></span>
 </div>
-<div id="sourceWrap"><div id="sourceRaw" hidden><b>카메라 원본 · 가상 뷰와 동일 화각</b><canvas id="sourceCanvas" width="640" height="360"></canvas></div><div>
+<div id="sourceWrap"><div id="sourceRaw" hidden><b id="sourceName">카메라 원본 · 가상 뷰와 동일 화각</b><canvas id="sourceCanvas" width="640" height="360"></canvas></div><div>
 <div class="labels"><b id="gsLabel">전체 3DGS</b><b id="photoLabel">전체 3DGS + 사진 노면</b><b id="hybridLabel" hidden>가우시안 + 관측된 사진 노면</b></div>
 <div id="stage"><canvas id="view" width="1280" height="360" aria-label="마우스로 회전하는 노면 비교"></canvas><canvas id="ego" width="1280" height="360"></canvas></div>
 </div></div><div class="tools"><button id="play">재생</button><button id="seam">2.63초</button><button id="seven">7초</button><button id="seventeen">17초</button>
@@ -151,13 +150,14 @@ input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;accent-color:#7dd
 <input id="time" aria-label="주행 시점" type="range" min="0" max="599" value="78"><output id="stamp">2.61초</output></div>
 <div class="tools"><span id="state">장면 읽는 중…</span></div><pre id="stats"></pre>
 <small>자차 모델 · <a href="https://sketchfab.com/3d-models/2024-tesla-model-3-fd22be415215453693d67e33aa7812d0">2024 Tesla Model 3, RBLXSupercars</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · DashSplat 모델에 도장과 바퀴 애니메이션 적용</small></main>
-<script src="near_lane.js?v=height-1"></script><script src="observed_road.js?v=lane-evidence-1"></script><script src="local_road_layer.js"></script><script src="fixed_calibration/joint_fit/source_rig.js"></script><script src="spatial_sort.js"></script>
+<script src="near_lane.js?v=height-1"></script><script src="observed_road.js?v=lane-evidence-1"></script><script src="local_road_layer.js"></script><script src="fixed_calibration/joint_fit/source_cameras/index.js"></script><script src="spatial_sort.js"></script>
 <script src="vehicle_layer.js"></script>
 <script src="fixed_calibration/joint_fit/stable_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/near_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/continuity_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/aligned_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/causal_vehicle_data.js"></script>
+<script src="fixed_calibration/joint_fit/gap_vehicle_data.js"></script>
 <script src="fixed_calibration/joint_fit/stable_view.js"></script>
 <script src="fixed_calibration/joint_fit/aligned_view.js"></script>
 <script src="fixed_calibration/joint_fit/path_view.js"></script>
@@ -443,10 +443,11 @@ el('darkCar').onclick=()=>{if(!locked()){stop();viewerHome();mode='smooth';el('m
 el('cameraGap').onclick=()=>{if(!locked()){stop();viewerHome();at(playbackTime(275))}};
 
 function world(x,y,z,index=frame){const [ox,oy,yaw]=poseAt(index),c=Math.cos(yaw),s=Math.sin(yaw);return [ox+c*x+s*y,oy-s*x+c*y,z]}
-const sourceCamera=el('sourceCamera'), sourceVideo=el('sourceVideo'), sourceCanvas=el('sourceCanvas');
+const sourceCamera=el('sourceCamera'), sourceCanvas=el('sourceCanvas');
 const chaseFocal=F;
 const sourceContext=sourceCanvas.getContext('2d');
-const sourceNames=['front','left_pillar','right_pillar'];
+let sourceFrame=null;
+const sourceNames=Object.keys(window.sourceRig);
 const hasSourceCamera=()=>sourceNames.includes(sourceCamera.value);
 function sourcePose(index){
  const model=window.sourceRig[sourceCamera.value];
@@ -458,37 +459,68 @@ function sourcePose(index){
  const [r,u,f]=[model.r,model.u,model.f].map(rotate);
  return {eye,r,u,f,axes:[r[0],u[0],f[0],r[1],u[1],f[1],r[2],u[2],f[2]]};
 }
-function waitForVideo(event){
- return new Promise((resolve,reject)=>{
-   const cleanup=()=>{sourceVideo.removeEventListener(event,ok);sourceVideo.removeEventListener('error',fail)};
-   const ok=()=>{cleanup();resolve()};
-   const fail=()=>{cleanup();reject(Error('카메라 원본 영상을 읽을 수 없습니다.'))};
-   sourceVideo.addEventListener(event,ok);sourceVideo.addEventListener('error',fail);
- });
-}
-async function prepareSource(index){
- if(!hasSourceCamera())return;
- if(sourceVideo.readyState<2){
-   const ready=waitForVideo('loadeddata');
-   if(!sourceVideo.getAttribute('src')){
-     sourceVideo.preload='auto';
-     sourceVideo.src='fixed_calibration/joint_fit/source_views.mp4';
+// Match the rectified source to the actual capture pose, independently of
+// presentation smoothing. Only one camera's JPEG is decoded per update.
+const prepareSource=(()=>{
+ const meta=window.hw4SourceIndex;
+ // The motion controller frees its input after reading it. Keep only clock metadata.
+ const {rig,capture,stamps}=window.hw4MotionFit||{};
+ let chunk=null;
+ function load(name,first){
+   return new Promise((resolve,reject)=>{
+     const s=document.createElement('script');
+     s.src='fixed_calibration/joint_fit/source_cameras/'+name+'_'+first+'.js?v='+meta.key;
+     s.onload=()=>{
+       s.remove();
+       const msg=window.hw4SourceChunk;
+       delete window.hw4SourceChunk;
+       if(!msg||msg[0]!==meta.key||msg[1]!==name||msg[2]!==first)
+         return reject(Error('카메라 파일의 시각 또는 캘리가 다릅니다.'));
+       resolve({name,first,images:msg[3]});
+     };
+     s.onerror=()=>{s.remove();reject(Error('카메라 원본 파일을 열 수 없습니다.'))};
+     document.head.append(s);
+   });
+ }
+ return async index=>{
+   if(!hasSourceCamera())return;
+   const name=sourceCamera.value,k=playbackIndex(index),seq=drivePlayback.sourceSeq[k];
+   const stamp=stamps?.[k]?.[name];
+   if(!meta||meta.version!==1||meta.rig!==rig||meta.capture!==capture||
+      seq!==meta.seq[k]||(stamp!==null&&stamp!==seq+meta.offsets[name]))
+     throw Error('카메라 원본과 차량 추정의 캘리 또는 시각이 다릅니다.');
+   if(sourceFrame?.name===name&&sourceFrame.k===k)return;
+   const first=k-k%meta.group;
+   if(chunk?.name!==name||chunk.first!==first)chunk=await load(name,first);
+   const bytes=chunk.images[k-first];
+   if((bytes===null)!==(stamp===null))throw Error('카메라 수신 여부가 일치하지 않습니다.');
+   let image=null;
+   if(bytes!==null){
+     image=new Image();
+     image.src='data:image/jpeg;base64,'+bytes;
+     await image.decode();
+     if(image.naturalWidth!==W||image.naturalHeight!==H)
+       throw Error('카메라 원본의 해상도가 맞지 않습니다.');
    }
-   await ready;
- }
- const k=playbackIndex(index),t=(k+.25)/30;
- if(Math.abs(sourceVideo.currentTime-t)>1e-5){
-   const ready=waitForVideo('seeked');sourceVideo.currentTime=t;await ready;
- }
-}
+   sourceFrame={name,k,stamp,seq,image};
+ };
+})();
 function displaySource(index){
  const visible=hasSourceCamera();
  el('sourceWrap').classList.toggle('source-compare',visible);
  el('sourceRaw').hidden=!visible;
  if(!visible)return;
- const i=sourceNames.indexOf(sourceCamera.value);
- sourceContext.drawImage(sourceVideo,i*W,0,W,H,0,0,W,H);
- sourceCanvas.dataset.frame=String(playbackIndex(index));
+ const {name,k,stamp,seq,image}=sourceFrame;
+ if(k!==playbackIndex(index)||name!==sourceCamera.value)throw Error('카메라 시점 불일치');
+ const label=el('sourceName');
+ label.textContent=sourceCamera.selectedOptions[0].textContent+' 원본'+(image?' · #'+stamp:'');
+ label.title='전방 기준 #'+seq+(image?' · 카메라 기록 #'+stamp+' · 시각과 렌즈 왜곡을 맞춘 640 × 360 화면':' · 촬영 자료 없음');
+ if(image)sourceContext.drawImage(image,0,0);
+ else{
+   sourceContext.clearRect(0,0,W,H);
+   label.textContent+=' · 미수신';
+ }
+ Object.assign(sourceCanvas.dataset,{frame:k,camera:name,stamp,seq,available:Boolean(image)});
 }
 sourceCamera.onchange=()=>{
  if(locked())return;

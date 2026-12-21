@@ -472,7 +472,7 @@ window.hw4Space=(()=>{
     }
     document.addEventListener('keydown',e=>{if(active&&e.key==='Escape')close();});
     document.addEventListener('click',e=>{
-      if(active&&e.target.closest('#vViews,#vOrbit,#pathExamples,#pathExceptions,#vSelect,#vLayers,#vVehicles,#vMore,#vSteps,#vInspect,#combinedRoad'))close();
+      if(active&&e.target.closest('#vViews,#vOrbit,#path_gaps,#pathExamples,#pathExceptions,#vSelect,#vLayers,#vVehicles,#vMore,#vSteps,#vInspect,#combinedRoad'))close();
     },true);
     auto=new URLSearchParams(location.search).get('space')==='1';
     if(auto&&pair&&by('spaceToggle')&&!by('time').disabled&&document.body.dataset.rendered)sync(last);

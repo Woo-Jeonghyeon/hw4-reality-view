@@ -87,11 +87,14 @@
 !/src/evaluate_hw4_stability.py
 !/src/export_hw4_aligned.py
 !/src/export_hw4_continuity.py
+!/src/export_hw4_display.py
 !/src/export_hw4_motion.py
+!/src/export_hw4_observed_sky.py
 !/src/export_hw4_occ.py
 !/src/export_hw4_occupancy_cameras.py
 !/src/export_hw4_occupancy_view.py
 !/src/export_hw4_path.py
+!/src/export_hw4_source_views.py
 !/src/export_hw4_viewer_objects.py
 !/src/fit_hw4_gaussians.py
 !/src/fit_hw4_left_yellow.py
@@ -111,6 +114,7 @@
 !/src/hw4_detection_motion_check.py
 !/src/hw4_detection_score.py
 !/src/hw4_detection_video.py
+!/src/hw4_display_continuity.py
 !/src/hw4_ego_dynamics.py
 !/src/hw4_final_calibration_gs.py
 !/src/hw4_fixed_calibration.py
@@ -294,6 +298,7 @@
 !/src/test_hw4_camera_clock.py
 !/src/test_hw4_causal_motion.py
 !/src/test_hw4_detection_audit.py
+!/src/test_hw4_display.py
 !/src/test_hw4_ego_dynamics.py
 !/src/test_hw4_hold.py
 !/src/test_hw4_near_vehicles.py

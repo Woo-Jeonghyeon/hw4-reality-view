@@ -28,7 +28,7 @@ const stableVehicleUI=(()=>{
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
     select.onchange=()=>{
       preferred=select.value||null;
-      if(preferred&&['kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(preferred&&['gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
       if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
       alignedReview.clear();update();
     };
@@ -125,7 +125,7 @@ const stableVehicleUI=(()=>{
     }
     const focus=preferred?all.find(o=>String(o.id)===preferred):all[0];
     alignedReview.describe(k,preferred);
-    pathReview.describe(k,focus);
+    pathReview.describe(k,focus,preferred);
     if(preferred&&!focus){
       if(![...select.options].some(o=>o.value===preferred))select.add(new Option('#'+preferred+'  ·  현재 없음',preferred));
     }

@@ -135,9 +135,7 @@
   };
   by('vBack').onclick=()=>stepTo(-1);
   by('vForward').onclick=()=>stepTo(1);
-  const sourceKeys=['chase','front','left_pillar','right_pillar'];
   for(const choice of camera.options){
-    if(!sourceKeys.includes(choice.value))continue;
     const b=document.createElement('button');
     b.textContent=choice.textContent;b.dataset.camera=choice.value;
     b.onclick=()=>{
@@ -174,7 +172,7 @@
     }
     for(const b of controls)b.setAttribute('aria-pressed',String(camera.value===b.dataset.camera));
     by('vOrbit').hidden=!chase;
-    by('vHint').textContent=chase?'드래그로 회전  ·  우클릭 드래그로 이동  ·  휠로 확대':'카메라 원본과 같은 시점의 가상 화면을 비교합니다.';
+    by('vHint').textContent=chase?'드래그로 회전  ·  우클릭 드래그로 이동  ·  휠로 확대':'렌즈 왜곡을 보정한 원본과 같은 시각·화각의 가상 화면입니다. 카메라별 기록 번호는 다를 수 있습니다.';
     by('vInspect').hidden=!by('vInspect').querySelector('label:not([hidden])');
     by('vPrev').disabled=by('vNext').disabled=by('time').disabled;
     for(const b of marks)b.disabled=by('time').disabled;

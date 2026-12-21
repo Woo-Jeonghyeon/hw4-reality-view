@@ -162,6 +162,40 @@ python -B -m unittest test_hw4_causal_motion
 
 By default, the reports cover all eligible vehicles. To evaluate subsets, pass `--labels` to the last two scoring scripts with a local JSON object mapping each group name to an array of `[track_id, segment]` pairs. The labels stay out of the public release.
 
+### Vehicle display continuity
+
+The [display filter](../src/hw4_display_continuity.py) runs after the causal vehicle fit. When a duplicate check or a conflicting image box hides an established vehicle, it can display a short forecast from the last observation. Its lifetime depends on measurement history, prior confidence and position uncertainty. Predictions never update the tracker or extend the last observation time. A camera track that has changed owners cannot support the old vehicle.
+
+The filter checks vehicle footprints at both exposure and presentation time, using 82% of the width and length. If two vehicles were recently distinct in the same camera, a forecast can shift by at most 10% of its width to clear one measured neighbour. Larger conflicts stay hidden. An established track can also coast briefly between cameras. All measured poses and the prior replay remain available for comparison.
+
+We measured gaps between successive appearances of the same track and segment in a 600-frame replay. The filter uses observations available at each step. Only the retrospective audit checks whether the vehicle returns. Six truncated runs reproduced the corresponding prefixes of the full output.
+
+| 20-second interval | Previous | Updated |
+|---|---:|---:|
+| All internal gaps | 77 | 52 |
+| Gaps starting with a duplicate or observation conflict | 54 | 30 |
+| Same causes with both endpoint centres in the chase view | 39 | 21 |
+| Missing vehicle-frames inside gaps | 166 | 113 |
+| Direct measurements | 6,387 | 6,387 |
+| Overlapping footprint pairs across frames | 119 | 119 |
+| 95th percentile of projected error at reacquisition | 1.27 px | 2.05 px |
+
+Of 159 extra vehicle-frames, 53 filled internal gaps and 106 followed the last measurement of a track. Some predictions may linger after a vehicle leaves. Reacquisition compares a one-step forecast to the next observation, with different sample counts in the two runs. These are consistency checks on one recording without ground-truth trajectories.
+
+Among 35 conflict events with fully visible endpoint boxes at least six pixels across, the median peak frame-to-frame RGB change fell from 23.29 to 18.35 on a 0–255 scale. We sampled the central 76% of the box on an 18 × 12 grid, interpolating the evaluation window between endpoints. This measures visible flicker and can also respond to occlusion, scene changes and nearby vehicles.
+
+After the causal motion export, run the following with the same local inputs. The camera comparison also needs the synchronized replay record from the next section. The sky export requires the local masks and scene inputs.
+
+```powershell
+$joint = "$view/fixed_calibration/joint_fit"
+python -B export_hw4_display.py --audit "$work/telemetry.json.gz" --source "$joint/causal_vehicle_data.js" --output "$joint/gap_vehicle_data.js" --log "$work/gap_log.json" --prefix 36 119 175 285 477 599
+python -B export_hw4_source_views.py "$work/occ-reference" "$joint/causal_vehicle_data.js" --output "$joint/source_cameras"
+python -B export_hw4_observed_sky.py --output "$view"
+python -B -m unittest test_hw4_display
+```
+
+In the local viewer, select `깜빡임 전후` for the paired replay and `20초 전체 재생` to start at zero. Select any of the six camera positions to compare the rectified recording and virtual rendering at the same exposure. The RGB readout measures appearance and depends on lighting, masks and coverage. The sky exporter now rejects samples whose interpolation footprint crosses the image border, so black padding cannot seed the sky texture. Source images and camera caches stay local.
+
 ### Occupancy and motion
 
 The local viewer can compare two independent estimates at the same camera exposure. **A** tracks individual vehicles. **B** estimates which parts of space contain vehicles and how those regions move. The public chase video uses A. B runs separately and has no effect on the trajectories or background.

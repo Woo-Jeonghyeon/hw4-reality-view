@@ -1,7 +1,8 @@
 /* Paired causal replays. Only the local review controls know these bookmarks. */
 const pathReview=(()=>{
   const by=id=>document.getElementById(id);
-  const owns=choice=>choice==='kinematic';
+  const owns=choice=>choice==='kinematic'||choice==='gap';
+  const modes=choice=>choice==='gap'?['kinematic','gap']:['telemetry','kinematic'];
   const examples=[
     ['start','처음부터',0],
     ['parking','오른쪽 주차열',72,54,-2.35,.32,17],
@@ -9,7 +10,66 @@ const pathReview=(()=>{
     ['handover','카메라 전환',229,196,1.57,.45,19],
     ['gap','16.40초',492,459,2.43,.35,18]
   ];
-  let toolbar, details, frames, poses, zoom, focusId, frameKey;
+  let toolbar, details, frames, poses, zoom, focusId, frameKey, layers, isGap;
+  let baselineReasons, gapCases;
+  const gapFocus=['review','5.80초 · 왼쪽',174,76];
+  const reasonText={occupied:'차체 겹침',conflict:'검출 충돌',uncertain:'위치 불확실',
+                    existence:'존재 근거 부족',unconfirmed:'관측 부족'};
+  const idKey=row=>row[0]+'/'+row[1];
+
+  // The gap experiment can add or suppress predicted rows. Source photos
+  // belong to measured identities, never to the array index after filtering.
+  function prepareGap(run,db,edited,clock,rig,hash,raw){
+    const n=db.seq.length;
+    if(run.rig!==rig||run.seq?.length!==n||run.frames?.length!==n||
+       run.seq.some((s,k)=>s!==db.seq[k]))throw Error('깜빡임 비교 시각이나 캘리가 달라요.');
+    const last=new Map();
+    const surfaces=run.frames.map((rows,k)=>{
+      const observed=new Map();
+      db.fit.frames[k].forEach((r,j)=>{if(!r[12])observed.set(idKey(r),j);});
+      const patches=rows.map(row=>{
+        const key=idKey(row);
+        if(row[12]){
+          if(row[15]!==last.get(key)||row[15]>=run.seq[k])throw Error('차량 예측의 최근 관측이 달라요.');
+          return null;
+        }
+        const j=observed.get(key);
+        const base=db.fit.frames[k][j];
+        if(!base||base.length!==row.length||base.some((v,i)=>v!==row[i]))
+          throw Error('깜빡임 비교의 직접 관측이 달라요.');
+        observed.delete(key);
+        last.set(key,row[15]);
+        return edited[k][j];
+      });
+      if(observed.size)throw Error('깜빡임 비교의 직접 관측이 빠졌어요.');
+      return patches;
+    });
+    return stableVehicleUI.prepare({...db,frames:run.frames,surfaces},clock,rig,hash,raw);
+  }
+
+  // Review links only. These use the difference at the selected time,
+  // independent of which IDs appear later in either recording.
+  function differences(before,after){
+    const cases=[];
+    let prior=new Set();
+    for(let k=0;k<before.length;k++){
+      const changes=new Set();
+      for(const [source,other,added] of [[after,before,true],[before,after,false]]){
+        const present=new Set(other[k].map(idKey));
+        for(const r of source[k]){
+          const key=idKey(r);
+          if(present.has(key))continue;
+          changes.add(key);
+          if(prior.has(key))continue;
+          const reason=baselineReasons[k].get(key);
+          const label=added?(reasonText[reason]||'예측 연결'):'예측 제외';
+          cases.push(['change',(k/30).toFixed(2)+'초 · #'+r[0]+' · '+label,k,r[0]]);
+        }
+      }
+      prior=changes;
+    }
+    return cases;
+  }
   function prepare(db,clock,rig,hash,raw,target){
     const {fit,odometry,frames:before}=db;
     if(!db.telemetry_pose||db.origin!=='first-exposure'||db.stationary||
@@ -33,20 +93,31 @@ const pathReview=(()=>{
     });
     const telemetry=stableVehicleUI.prepare(db,clock,rig,hash,raw);
     const kinematic=stableVehicleUI.prepare({...db,frames:fit.frames,surfaces:edited},clock,rig,hash,raw);
-    poses=odometry;
+    Object.assign(target,{telemetry,kinematic});
+    if(window.hw4GapReview){
+      try{
+        const gap=prepareGap(window.hw4GapReview,db,edited,clock,rig,hash,raw);
+        baselineReasons=db.hold.decisions.map(group=>new Map(group.map(r=>[idKey(r),r[7]])));
+        gapCases=differences(fit.frames,window.hw4GapReview.frames);
+        target.gap=gap;
+      }catch(error){
+        console.error('깜빡임 비교 자료를 확인하세요.',error);
+        by('motionBox').insertAdjacentText('afterbegin','차량 표시 자료 불일치 · 기존 운동 상태 보정으로 열었어요.');
+      }
+    }
+    poses=odometry;layers=target;
     frames=[telemetry,kinematic];
     bind();
-    Object.assign(target,{telemetry,kinematic});
   }
 
-  function jump(sample){
+  function jump(sample,kind='kinematic'){
     if(locked())return;
     stop();
     viewerHome();
     const [key,,tick,id,yaw,pitch,dist]=sample;
     by('vehicles').checked=true;
     by('fixedDiff').checked=false;
-    by('motionMode').value='kinematic';
+    by('motionMode').value=kind;
     by('motionPredict').checked=true;
     by('motionCompare').checked=true;
     by('stableLabels').checked=!!id;
@@ -60,6 +131,10 @@ const pathReview=(()=>{
     if(yaw!==undefined)orbitTo(yaw,pitch,dist);
     by('sourceCamera').value='chase';
     by('sourceCamera').dispatchEvent(new Event('change',{bubbles:true}));
+    if(kind==='gap'){
+      const chosen=gapCases.findIndex(e=>e[2]===tick&&e[3]===id);
+      by('gap_cases').value=chosen<0?'':String(chosen);
+    }
     at(playbackTime(tick));
     if(key==='start')startPlayback();
   }
@@ -120,12 +195,50 @@ const pathReview=(()=>{
     });
   }
 
+  function bindGaps(){
+    const entry=document.createElement('button');
+    entry.id='path_gaps';entry.type='button';
+    entry.textContent='깜빡임 전후';
+    entry.title='5.80초의 왼쪽 차량과 전체 20초의 표시 차이를 같은 시점에서 비교';
+    entry.onclick=()=>jump(gapFocus,'gap');
+    by('vOpen').prepend(entry);
+    const controls=document.createElement('span');
+    controls.id='gapTools';
+    controls.innerHTML='<strong>깜빡임 전후</strong>'+
+      '<button type="button" id="gap_start">20초 전체 재생</button>'+
+      '<button type="button" id="gap_focus">5.80초 · 왼쪽</button>'+
+      '<select id="gap_cases" aria-label="차량 표시 차이가 시작되는 시각"></select>';
+    toolbar.append(controls);
+    controls.querySelector('#gap_start').onclick=()=>jump(examples[0],'gap');
+    controls.querySelector('#gap_focus').onclick=()=>jump(gapFocus,'gap');
+    const menu=controls.querySelector('#gap_cases');
+    // Bookmarks never alter the trajectory or invent a comparison.
+    for(const [name,label,tick,id] of [['overlap','6.20초 · 차체 겹침',186,107],['conflict','9.47초 · 검출 충돌',284,242]]){
+      const sample=gapCases.find(s=>s[2]===tick&&s[3]===id);
+      if(!sample)continue;
+      const btn=document.createElement('button');
+      btn.id='gap_'+name;
+      btn.type='button';
+      btn.textContent=label;
+      btn.title=sample[1];
+      btn.onclick=()=>jump(sample,'gap');
+      menu.before(btn);
+    }
+    menu.title='6개 카메라 전체 기준입니다. 후방 상공뷰 밖에 있는 차량도 포함합니다.';
+    menu.add(new Option('표시가 달라진 구간 · '+gapCases.length+'건',''));
+    gapCases.forEach((s,i)=>menu.add(new Option(s[1],String(i))));
+    menu.disabled=gapCases.length===0;
+    menu.onchange=()=>{if(menu.value!=='')jump(gapCases[Number(menu.value)],'gap');};
+  }
   function bind(){
     toolbar=document.createElement('div');
     toolbar.id='pathExamples';
     toolbar.setAttribute('role','group');
-    toolbar.setAttribute('aria-label','차량 운동 상태 보정 전후 비교');
-    toolbar.innerHTML='<strong>차량 전후</strong>';
+    toolbar.setAttribute('aria-label','차량 전후 비교');
+    const motionTools=document.createElement('span');
+    motionTools.id='pathMotion';
+    motionTools.innerHTML='<strong>차량 운동 전후</strong>';
+    toolbar.append(motionTools);
     for(const item of examples){
       const button=document.createElement('button');
       button.id='path_'+item[0];
@@ -133,8 +246,9 @@ const pathReview=(()=>{
       button.textContent=item[1];
       button.title=item[2]?(item[2]/30).toFixed(2)+'초 · #'+item[3]:'보정 전후를 같은 시점에서 20초 동안 재생';
       button.onclick=()=>jump(item);
-      toolbar.append(button);
+      motionTools.append(button);
     }
+    if(layers.gap)bindGaps();
     const tools=document.createElement('label');
     tools.innerHTML='<input type="checkbox" id="pathMagnify">선택 차량 확대';
     const loop=document.createElement('button');
@@ -185,7 +299,14 @@ const pathReview=(()=>{
       caution.append(go);
     }
     details.append(caution);
+    const evidence=document.createElement('div');
+    evidence.id='gapReading';
+    evidence.hidden=true;
+    evidence.innerHTML='<span>현재 표시</span><output id="gapPresence"></output>'+
+      '<span>최근 7프레임</span><output id="gapCount"></output>';
+    details.append(evidence);
     details.title='이동은 자차 운동을 뺀 양 끝 위치의 거리입니다. 좌우 흔들림은 두 위치의 중점에서 중간 시각의 차량이 옆으로 벗어난 거리입니다. 실제 위치 오차를 뜻하지 않습니다.';
+    details.dataset.motionTitle=details.title;
     const host=by('vTransport')||by('time').parentElement;
     zoom=document.createElement('canvas');
     zoom.id='pathZoom';
@@ -196,7 +317,21 @@ const pathReview=(()=>{
   }
   function sync(kind,active,paired){
     if(!toolbar?.isConnected)return;
+    isGap=kind==='gap';
+    if(owns(kind))frames=modes(kind).map(name=>layers[name]);
     toolbar.hidden=!active||!owns(kind);
+    const reviewing=isGap&&paired&&!toolbar.hidden;
+    if(layers.gap){
+      by('path_gaps').setAttribute('aria-pressed',String(reviewing));
+      by('pathMotion').hidden=reviewing;
+      by('gapTools').hidden=!reviewing;
+      if(!reviewing)by('gap_cases').value='';
+      by('gapReading').hidden=!reviewing;
+      for(const child of details.children){
+        if(child.id!=='gapReading'&&child.id!=='pathID')child.hidden=reviewing;
+      }
+      details.title=reviewing?'선택한 ID의 표시 횟수입니다. 나무나 건물에 가려질 수 있습니다.':details.dataset.motionTitle;
+    }
     by('pathClose').hidden=toolbar.hidden||!paired;
     details.hidden=toolbar.hidden||!paired||!by('stableLabels').checked;
     if(!by('stableLabels').checked)by('pathMagnify').checked=false;
@@ -226,10 +361,35 @@ const pathReview=(()=>{
     const bend=Math.cos(h)*(xm-(x0+x1)/2)-Math.sin(h)*(ym-(y0+y1)/2);
     return [Math.hypot(x1-x0,y1-y0),Math.abs(bend),held];
   }
-  function describe(k,focus){
+  function describe(k,focus,preferred){
     if(!details||details.hidden)return;
-    focusId=focus?.id;
+    focusId=focus?.id??(preferred?Number(preferred):undefined);
     frameKey=k;
+    if(isGap){
+      const predicted=by('motionPredict').checked;
+      const entry=(layer,t)=>layer[t].find(o=>o.id===focusId);
+      const item=focus||entry(frames[0],k);
+      const now=frames.map((layer,i)=>{
+        const r=entry(layer,k);
+        if(r)return r.predicted?(predicted?'예측':'예측 숨김'):'직접 관측';
+        const why=!i&&item&&reasonText[baselineReasons[k].get(focusId+'/'+item.segment)];
+        return why?'공백 · '+why:'공백';
+      });
+      const start=Math.max(0,k-6);
+      const count=frames.map(layer=>{
+        let n=0;
+        for(let t=start;t<=k;t++){
+          const car=entry(layer,t);
+          if(car&&(predicted||!car.predicted))n++;
+        }
+        return n+'/'+(k-start+1);
+      });
+      const show=(id,v)=>by(id).innerHTML='<b>'+v[0]+'</b> → <b>'+v[1]+'</b>';
+      by('pathID').textContent=(focusId===undefined?'선택한 차량 없음':'#'+focusId)+' · '+(k/30).toFixed(2)+'초';
+      show('gapPresence',now);
+      show('gapCount',count);
+      return;
+    }
     by('pathID').textContent=focus?'#'+focus.id+' · '+(k/30).toFixed(2)+'초':'표시할 차량 없음';
     const values=frames.map(f=>metrics(f,k,focus));
     if(values[0])by('pathID').textContent+=' · 관측 '+(7-values[0][2])+'/7';
@@ -271,37 +431,49 @@ const pathReview=(()=>{
   }
   function finish(c,index,k){
     lastPair=toolbar&&!toolbar.hidden&&by('motionCompare').checked&&view.width===2*W?{c,index,k}:null;
+    if(lastPair&&isGap){
+      const menu=by('gap_cases');
+      if(menu.value!==''&&gapCases[Number(menu.value)][2]!==k)menu.value='';
+    }
     if(!zoom||zoom.hidden||view.width!==W*2)return;
     const ctx=zoom.getContext('2d');
     ctx.fillStyle='#0c171e';ctx.fillRect(0,0,W*2,zoom.height);
     ctx.font='19px "Malgun Gothic",sans-serif';ctx.fillStyle='#cad7dc';
-    const pair=frames.map(layer=>layer[k].find(o=>o.id===focusId));
+    const pair=frames.map(layer=>layer[k].find(o=>o.id===focusId&&(!o.predicted||by('motionPredict').checked)));
+    const present=pair.filter(Boolean);
     zoom.dataset.frame=k;
     zoom.dataset.visible='false';
     zoom.dataset.focus=focusId??'';
-    if(frameKey!==k||!pair[0]||!pair[1]){
+    if(frameKey!==k||!present.length){
       ctx.fillText('이 시각에는 선택한 차량이 없습니다. 차량을 다시 선택하거나 다른 시각으로 이동하세요.',24,98);
       return;
     }
-    const loc=pair.map(o=>{
+    // A gap on one side must leave its image intact. Take the common crop
+    // from the only present pose, with no lookup at neighbouring times.
+    const loc=present.map(o=>{
       const p=hasSourceCamera()?o.capturePose:o.pose;
       const q=world(p[0],p[1],o.body.size[2]*.47,index).map((a,i)=>a-c.eye[i]);
       const z=dot(q,c.f);
       return [W/2+F*dot(q,c.r)/z,H/2-F*dot(q,c.u)/z,z];
     });
-    const [x,y,d]=loc[0].map((a,i)=>(a+loc[1][i])/2);
+    const [x,y,d]=loc.length===1?loc[0]:loc[0].map((a,i)=>(a+loc[1][i])/2);
     const visible=loc.some(([u,v,z])=>z>.5&&u>=0&&u<W&&v>=0&&v<H);
     zoom.dataset.visible=String(visible);
     // Same crop centre and pixel scale on both halves. Never move an
     // individual image to make its tracked car line up with the other.
     const w=W-176,h=zoom.height;
-    const scale=Math.min(5,Math.max(1,74*d/(F*pair[0].body.size[2])));
+    const scale=Math.min(5,Math.max(1,74*d/(F*present[0].body.size[2])));
     const sw=w/scale,sh=h/scale;
     const sx=Math.max(0,Math.min(W-sw,x-sw/2)),sy=Math.max(0,Math.min(H-sh,y-sh*.53));
     for(let side=0;side<2;side++){
       const off=side*W,car=pair[side],color=side?'#89e5cf':'#ffd392';
       if(visible){
         for(const src of [view,ego])ctx.drawImage(src,off+sx,sy,sw,sh,off,0,w,h);
+      }else{
+        ctx.fillStyle='#bdc9cf';ctx.font='18px "Malgun Gothic",sans-serif';
+        ctx.fillText('선택한 차량이 화면 밖에 있습니다.',off+18,100);
+      }
+      if(visible&&car){
         // The marker belongs to the diagnostic crop only, even if a
         // Gaussian hides the actual vehicle from this viewing direction.
         const p=hasSourceCamera()?car.capturePose:car.pose;
@@ -315,22 +487,25 @@ const pathReview=(()=>{
           ctx.beginPath();ctx.moveTo(0,1);ctx.lineTo(6,12);ctx.lineTo(-6,12);
           ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
         }
-      }else{
-        ctx.fillStyle='#bdc9cf';ctx.font='18px "Malgun Gothic",sans-serif';
-        ctx.fillText('선택한 차량이 화면 밖에 있습니다.',off+18,100);
       }
-      const label=(side?'보정 후':'보정 전')+'   #'+focusId+'   '+(car.predicted?'예측':'관측')+(visible?'   ×'+scale.toFixed(1):'');
+      const label=(side?'보정 후':'보정 전')+'   #'+focusId+'   '+(!car?'표시 없음':car.predicted?'예측':'관측')+(visible?'   ×'+scale.toFixed(1):'');
       ctx.font='bold 16px "Malgun Gothic",sans-serif';
       ctx.fillStyle='#081419eb';ctx.fillRect(off,0,ctx.measureText(label).width+24,31);
       ctx.fillStyle=color;ctx.fillText(label,off+10,22);
-      plot(ctx,k,frames[side],car,off,color);
+      if(car)plot(ctx,k,frames[side],car,off,color);
+      else{
+        const reason=!side&&reasonText[baselineReasons[k].get(focusId+'/'+present[0].segment)];
+        ctx.fillText('표시 공백',off+w+19,85);
+        ctx.fillStyle='#cad7dc';ctx.font='15px "Malgun Gothic",sans-serif';
+        ctx.fillText(reason||'이 시각의 기록 없음',off+w+19,110);
+      }
     }
     if(!visible)return;
     overlay.save();overlay.lineWidth=1.8;
     for(const off of [0,W]){
       overlay.strokeStyle=off?'#89e5cf':'#ffd392';
       overlay.beginPath();
-      const r=Math.max(14,.9*F*pair[0].body.size[2]/Math.max(1,d));
+      const r=Math.max(14,.9*F*present[0].body.size[2]/Math.max(1,d));
       for(const sign of [-1,1]){
         const px=off+x+sign*r;
         overlay.moveTo(px-4*sign,y-8);overlay.lineTo(px,y-8);
@@ -341,5 +516,5 @@ const pathReview=(()=>{
     overlay.restore();
   }
   function magnified(){return !!zoom&&!zoom.hidden;}
-  return {prepare,sync,owns,describe,finish,magnified};
+  return {prepare,sync,owns,modes,describe,finish,magnified};
 })();

@@ -79,11 +79,14 @@ evaluate_hw4_near.py
 evaluate_hw4_stability.py
 export_hw4_aligned.py
 export_hw4_continuity.py
+export_hw4_display.py
 export_hw4_motion.py
+export_hw4_observed_sky.py
 export_hw4_occ.py
 export_hw4_occupancy_cameras.py
 export_hw4_occupancy_view.py
 export_hw4_path.py
+export_hw4_source_views.py
 export_hw4_viewer_objects.py
 fit_hw4_gaussians.py
 fit_hw4_left_yellow.py
@@ -103,6 +106,7 @@ hw4_detection_extra.py
 hw4_detection_motion_check.py
 hw4_detection_score.py
 hw4_detection_video.py
+hw4_display_continuity.py
 hw4_ego_dynamics.py
 hw4_final_calibration_gs.py
 hw4_fixed_calibration.py
@@ -283,6 +287,7 @@ test_hw4_bench.py
 test_hw4_camera_clock.py
 test_hw4_causal_motion.py
 test_hw4_detection_audit.py
+test_hw4_display.py
 test_hw4_ego_dynamics.py
 test_hw4_hold.py
 test_hw4_near_vehicles.py

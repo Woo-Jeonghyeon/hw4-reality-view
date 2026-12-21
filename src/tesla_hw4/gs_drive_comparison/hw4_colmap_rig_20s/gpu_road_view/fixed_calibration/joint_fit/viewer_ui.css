@@ -21,8 +21,8 @@ main.viewer{--accent:#7fe3ca;--line:#29373f;--muted:#97abb6;--panel:#121b21;--de
 .viewer .v-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(235px,21vw,298px);gap:22px;align-items:start}
 .viewer .v-main{min-width:0}
 .viewer .v-camera{justify-content:space-between;gap:12px;flex-wrap:wrap}
-.viewer #vViews{padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel);gap:2px}
-.viewer #vViews button{background:none;border:none;border-radius:7px;color:#abbcc5;padding:9px 16px}
+.viewer #vViews{box-sizing:border-box;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel);gap:2px;max-width:100%;flex-wrap:wrap}
+.viewer #vViews button{background:none;border:none;border-radius:7px;color:#abbcc5;padding:9px clamp(8px,.8vw,14px)}
 .viewer #vViews button:hover{background:#24343c;color:white}
 .viewer #vViews [aria-pressed="true"],.viewer #vViews [aria-pressed="true"]:hover{background:#234440;color:#9af0da;font-weight:600}
 .viewer #vOrbit button{background:none;color:#c1d1d8;font-size:13px}
@@ -90,7 +90,7 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer>small a{color:#aec1c9;text-decoration-color:#4d646d;text-underline-offset:3px}
 @media(max-width:1150px){
  .viewer .v-grid{gap:16px}
- .viewer #vViews button{padding:8px 11px}
+ .viewer #vViews button{padding:8px 7px;font-size:13px}
  .viewer #vJumps span{display:none}
  .viewer .v-side{padding:16px}
  .viewer #vJumps button{font-size:12px;padding:7px}
@@ -256,3 +256,10 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #pathSlow[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .viewer #pathReading #pathExceptions{display:inline-flex;gap:6px;margin:0 0 0 auto;align-items:center;font-size:12px}
 .viewer #pathExceptions button{font-size:12px;padding:5px 8px}
+.viewer #path_gaps{border-color:#40756f;color:var(--accent);font-weight:600}
+.viewer #path_gaps[aria-pressed=true]{background:#244742;color:#dcfff7}
+.viewer :is(#pathMotion,#gapTools,#gapReading){display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;max-width:100%}
+.viewer #gapReading output{margin-right:12px}
+.viewer #gap_cases{font-size:13px;line-height:1.25;max-width:100%;padding:6px 8px;background:#192830;color:#e0f2ef;border:1px solid #385252;border-radius:7px}
+@media(max-width:1180px){.viewer .v-head{flex-wrap:wrap;padding:10px 0;gap:10px}}
+@media(max-width:690px){.viewer #vOpen{width:100%;margin:0}.viewer #vOpen button{flex:1 0 auto;font-size:13px;padding:8px 9px}}
