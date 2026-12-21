@@ -433,7 +433,7 @@ window.hw4Space=(()=>{
           <span id="spaceStamp"></span>
         </div>
         <div class="space-grids">
-          <div><h3><b>A</b> 차량별 추적</h3>
+          <div><h3><b>A</b> 기존 차량 추적 · 운동 보정</h3>
             <canvas id="spaceA" width="600" height="600" aria-label="차량별 추정 위치와 이동 방향"></canvas>
             <output id="spaceACount"></output></div>
           <div><h3><b>B</b> <span id="spaceBasis">점유 + 영상 검증</span></h3>
@@ -451,7 +451,7 @@ window.hw4Space=(()=>{
           <button type="button" data-k="298">9.93초 주차열</button>
           <button type="button" data-k="504">16.8초 가림</button>
         </div>
-        <div class="space-footnote">A의 점선은 예측 위치예요. B 속도는 A 차체 안에서 속도를 추정한 4칸 이상의 중앙값이에요. B가 차량 ID를 추적하지는 않아요.</div>
+        <div class="space-footnote">A는 깜빡임 보정과 6카메라 매칭 전 기록이에요. 점선은 예측 위치예요. B 속도는 A 차체 안에서 속도를 추정한 4칸 이상의 중앙값이에요. B가 차량 ID를 추적하지는 않아요.</div>
       </div>`;
     by('vStage').before(panel);
     setupCameras();
@@ -472,7 +472,7 @@ window.hw4Space=(()=>{
     }
     document.addEventListener('keydown',e=>{if(active&&e.key==='Escape')close();});
     document.addEventListener('click',e=>{
-      if(active&&e.target.closest('#vViews,#vOrbit,#path_gaps,#pathExamples,#pathExceptions,#vSelect,#vLayers,#vVehicles,#vMore,#vSteps,#vInspect,#combinedRoad'))close();
+      if(active&&e.target.closest('#vViews,#vOrbit,#path_multi,#path_gaps,#pathExamples,#pathExceptions,#vSelect,#vLayers,#vVehicles,#vMore,#vSteps,#vInspect,#combinedRoad'))close();
     },true);
     auto=new URLSearchParams(location.search).get('space')==='1';
     if(auto&&pair&&by('spaceToggle')&&!by('time').disabled&&document.body.dataset.rendered)sync(last);

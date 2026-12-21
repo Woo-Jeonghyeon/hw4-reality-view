@@ -1,8 +1,205 @@
+/* Joint camera association is exported separately. The older vehicle number
+   is an exposure-local link, not necessarily the current persistent identity. */
+const multiMatch=(()=>{
+  const by=id=>document.getElementById(id);
+  const key=r=>r[0]+'/'+r[1];
+  const objectKey=o=>o.id+'/'+o.segment;
+  const maps=[], cases=[];
+  let highlight;
+  const sensor={front:'전방',left_pillar:'왼쪽 필러',right_pillar:'오른쪽 필러',
+    left_repeater:'왼쪽 리피터',right_repeater:'오른쪽 리피터',back:'후방'};
+
+  // Match hw4_vehicle_appearance.surface_projection. Move the eye and
+  // the camera-to-body axes into the updated box frame at exposure time.
+  // The texture bytes and observed image rectangle never move between cars.
+  function reproject(photo,from,to,size){
+    if(!photo)return null;
+    const angle=to[7]-from[7],c=Math.cos(angle),s=Math.sin(angle);
+    const dx=from[5]-to[5],dy=from[6]-to[6],u=Math.cos(to[7]),v=Math.sin(to[7]);
+    const [ex,ey,ez]=photo.eye;
+    const eye=[c*ex-s*ey+u*dx-v*dy,s*ex+c*ey+v*dx+u*dy,ez];
+    const axes=photo.axes.slice();
+    for(let i=0;i<3;i++){
+      axes[i]=c*photo.axes[i]-s*photo.axes[i+3];
+      axes[i+3]=s*photo.axes[i]+c*photo.axes[i+3];
+    }
+    const [f,k]=photo.lens,[l,t,w,h]=photo.rect;
+    const lo=[Infinity,Infinity],hi=[-Infinity,-Infinity];
+    for(let corner=0;corner<8;corner++){
+      const x=((corner&1) ? .5 : -.5)*size[0]-eye[0];
+      const y=((corner&2) ? .5 : -.5)*size[1]-eye[1];
+      const z=(corner&4?size[2]:0)-eye[2];
+      const at=i=>x*axes[i]+y*axes[i+3]+z*axes[i+6];
+      const ax=at(0),ay=at(1),d=at(2);
+      if(d<.15)return null;
+      const radial=2*f/Math.max(.01,d+Math.sqrt(Math.max(.0001,d*d+4*k*(ax*ax+ay*ay))));
+      const uv=[319.5+ax*radial,207.5+ay*radial];
+      for(let i=0;i<2;i++){
+        lo[i]=Math.min(lo[i],uv[i]);hi[i]=Math.max(hi[i],uv[i]);
+      }
+    }
+    // Do not stretch an unrelated patch onto a non-overlapping projection.
+    if(hi[0]<=l||hi[1]<=t||lo[0]>=l+w||lo[1]>=t+h)return null;
+    const affine=[1,1,0,0];
+    for(let i=0;i<2;i++){
+      const origin=i?t:l,end=origin+(i?h:w);
+      if(origin<2||end>=(i?414:638))continue;
+      affine[i]=Math.max(.82,Math.min(1.22,(end-origin)/Math.max(1,hi[i]-lo[i])));
+      affine[2+i]=(origin+end-affine[i]*(lo[i]+hi[i]))/2;
+    }
+    if(![...eye,...axes,...affine].every(Number.isFinite))return null;
+    return {...photo,eye,axes,affine};
+  }
+
+  function prepare(run,db,edited,clock,rig,hash,raw,baseline){
+    const n=db.seq.length, anchors=new Map();
+    if(run.rig!==rig||!run.bodies||[run.seq,run.frames,run.links].some(f=>f?.length!==n)||
+       run.seq.some((v,i)=>v!==db.seq[i]))throw Error('6카메라 매칭 시각이나 캘리가 달라요.');
+    const surfaces=run.frames.map((rows,k)=>{
+      if(run.links[k]?.length!==rows.length)throw Error('6카메라 연결 자료의 길이가 달라요.');
+      const direct=new Map(db.fit.frames[k].map((r,i)=>[key(r),i]));
+      return rows.map((row,j)=>{
+        const id=key(row),link=run.links[k][j];
+        if(row[12]){
+          if(anchors.get(id)!==row[15]||row[15]>=run.seq[k])throw Error('매칭 차량의 이전 원본 시각이 달라요.');
+          return null;
+        }
+        if(row[15]!==run.seq[k])throw Error('매칭 차량의 관측 시각이 달라요.');
+        anchors.set(id,row[15]);
+        if(!link)return null;
+        const i=direct.get(key(link)), src=db.fit.frames[k][i];
+        if(!src||src[12])return null;
+        const photo=edited[k][i],size=run.bodies[id].size;
+        if(!photo)return null;
+        if(src.slice(5,8).every((x,q)=>x===row[q+5])&&
+           db.bodies[key(link)].size.every((x,q)=>x===size[q]))return photo;
+        return reproject(photo,src,row,size);
+      });
+    });
+    const result=stableVehicleUI.prepare({...db,bodies:run.bodies,frames:run.frames,surfaces},clock,rig,hash,raw);
+    buildLinks(result,baseline,run.links,run.assigned);
+    return result;
+  }
+
+  function buildLinks(result,baseline,links,assigned){
+    const previous=new Map(),best=new Map();
+    maps.length=cases.length=0;
+    for(const [k,group] of result.entries()){
+      const prior=new Map(baseline[k].map(o=>[objectKey(o),o]));
+      const before=new Map(),after=new Map(),sources=new Map();
+      // Direct links take precedence. A coast may follow only its last
+      // observed source if that source is still present and not reassigned.
+      for(const coast of [false,true])for(const [j,car] of group.entries()){
+        if(car.predicted!==coast)continue;
+        const link=links[k][j],id=objectKey(car),last=previous.get(id);
+        if(!coast&&assigned?.[k]?.[j])sources.set(car.id,
+          [...new Set(assigned[k][j].map(a=>sensor[a[0]]).filter(Boolean))].join(' · '));
+        const oldKey=link?key(link):(coast?last?.key:null);
+        const old=prior.get(oldKey);
+        if(!old||after.has(oldKey))continue;
+        after.set(oldKey,car);before.set(car.id,old);
+        if(coast)continue;
+        if(last&&last.key!==oldKey){
+          cases.push({k,id:car.id,from:last.id,to:old.id,car,old,change:true});
+        }
+        previous.set(id,{key:oldKey,id:old.id});
+        const shift=Math.hypot(car.pose[0]-old.pose[0],car.pose[1]-old.pose[1]);
+        const [x,y]=car.pose;
+        if(y>0&&Math.abs(x)<.7*(y+8)&&(!best.has(id)||best.get(id).shift<shift))
+          best.set(id,{k,id:car.id,to:old.id,car,old,change:false,shift});
+      }
+      maps.push({before,after,sources});
+    }
+    // Display-only bookmarks. No selection here modifies either track.
+    if(!cases.length)cases.push(...[...best.values()].sort((a,b)=>b.shift-a.shift).slice(0,12).sort((a,b)=>a.k-b.k));
+    const score=e=>{
+      const [x,y]=e.car.pose;
+      return (y<=0||Math.abs(x)>.7*(y+8)?1000:0)+Math.hypot(x,y);
+    };
+    highlight=cases.length?cases.reduce((a,b)=>score(a)<=score(b)?a:b):null;
+  }
+  const original=(k,id)=>maps[k]?.before.get(id);
+  const mapped=(k,car)=>maps[k]?.after.get(objectKey(car));
+  const caption=e=>(e.k/30).toFixed(2)+'초 · '+(e.change?
+    '이전 #'+e.from+' → #'+e.to:'이전 #'+e.to)+' / 현재 #'+e.id;
+
+  function bind(toolbar,details,jump){
+    const entry=document.createElement('button');
+    entry.id='path_multi';entry.type='button';entry.textContent='6카메라 매칭 전후';
+    entry.title='같은 시각에 다른 차량 번호로 이어졌던 관측을 비교합니다.';
+    // Keep the user's physical camera across bookmarks and replay. Only
+    // orbit the chase view when a selected example would be out of frame.
+    const open=(e,view=by('sourceCamera').value)=>{
+      let yaw;
+      if(e&&view==='chase'){
+        const [x,y]=e.car.pose;
+        if(y<0||Math.abs(x+.42)>.72*(y+15))yaw=Math.atan2(-x-.42,-y);
+      }
+      jump(e?['multi','',e.k,e.id,yaw]:['start','',0],'multi',view);
+    };
+    const query=new URLSearchParams(location.search);
+    let first=query.get('review')==='multi';
+    entry.onclick=()=>{
+      const sample=first&&cases.find(e=>String(e.id)===query.get('match'));
+      const requested=first&&query.get('cameraView');
+      first=false;
+      open(sample||highlight,Object.hasOwn(sensor,requested)?requested:undefined);
+    };
+    by('vOpen').prepend(entry);
+    const tools=document.createElement('span');
+    tools.id='multiTools';tools.hidden=true;
+    tools.innerHTML='<strong>6카메라 매칭</strong><button type="button" id="multi_start">20초 전체 재생</button>'+
+      '<button type="button" id="multi_focus">선택 구간</button>'+
+      '<select id="multi_cases" aria-label="이전 차량 번호와 현재 연결 번호 비교"></select>';
+    toolbar.prepend(tools);
+    tools.querySelector('#multi_start').onclick=()=>open(null);
+    const focus=tools.querySelector('#multi_focus');
+    focus.hidden=!highlight;
+    if(highlight){
+      focus.textContent=(highlight.k/30).toFixed(2)+'초 · #'+highlight.id;
+      focus.title=caption(highlight);
+      focus.onclick=()=>open(highlight);
+    }
+    const menu=tools.querySelector('#multi_cases');
+    menu.add(new Option((cases[0]?.change?'이전 ID가 바뀐 구간':'위치 차이 예시')+' · '+cases.length+'건',''));
+    menu.disabled=!cases.length;
+    cases.forEach((e,i)=>menu.add(new Option(caption(e),String(i))));
+    menu.onchange=()=>{if(menu.value!=='')open(cases[Number(menu.value)]);};
+    const reading=document.createElement('div');
+    reading.id='multiReading';reading.hidden=true;
+    reading.innerHTML='<output id="multiLink"></output><span id="multiShift"></span>';
+    const observation=document.createElement('span');
+    observation.id='multiSources';reading.append(observation);
+    details.append(reading);
+  }
+
+  function describe(k,id,current){
+    const old=original(k,id);
+    const status=o=>!o?'연결 없음':'#'+o.id+' '+(o.predicted?
+      (by('motionPredict').checked?'예측':'예측 숨김'):'관측');
+    const menu=by('multi_cases');
+    menu.value=String(cases.findIndex(e=>e.k===k&&e.id===id));
+    if(menu.selectedIndex<0)menu.value='';
+    by('pathID').textContent=(k/30).toFixed(2)+'초';
+    by('multiLink').innerHTML='<b>이전 '+status(old)+'</b> · <b>현재 '+status(current)+'</b>';
+    const shift=by('multiShift');
+    const sources=maps[k]?.sources.get(id);
+    by('multiSources').textContent=sources?'관측 · '+sources:'';
+    if(!old||!current||(!by('motionPredict').checked&&old.predicted)){
+      shift.textContent='같은 시점의 두 위치가 필요해요.';
+      return;
+    }
+    const p=hasSourceCamera()?'capturePose':'pose',a=old[p],b=current[p];
+    shift.textContent='차체 중심 차이 '+Math.hypot(a[0]-b[0],a[1]-b[1]).toFixed(2)+' m';
+  }
+  return {prepare,original,mapped,bind,describe};
+})();
+
 /* Paired causal replays. Only the local review controls know these bookmarks. */
 const pathReview=(()=>{
   const by=id=>document.getElementById(id);
-  const owns=choice=>choice==='kinematic'||choice==='gap';
-  const modes=choice=>choice==='gap'?['kinematic','gap']:['telemetry','kinematic'];
+  const owns=choice=>choice==='kinematic'||choice==='gap'||choice==='multi';
+  const modes=choice=>choice==='multi'?['gap','multi']:choice==='gap'?['kinematic','gap']:['telemetry','kinematic'];
   const examples=[
     ['start','처음부터',0],
     ['parking','오른쪽 주차열',72,54,-2.35,.32,17],
@@ -10,7 +207,7 @@ const pathReview=(()=>{
     ['handover','카메라 전환',229,196,1.57,.45,19],
     ['gap','16.40초',492,459,2.43,.35,18]
   ];
-  let toolbar, details, frames, poses, zoom, focusId, frameKey, layers, isGap;
+  let toolbar, details, frames, poses, zoom, focusId, frameKey, layers, isGap, isMulti;
   let baselineReasons, gapCases;
   const gapFocus=['review','5.80초 · 왼쪽',174,76];
   const reasonText={occupied:'차체 겹침',conflict:'검출 충돌',uncertain:'위치 불확실',
@@ -105,12 +302,20 @@ const pathReview=(()=>{
         by('motionBox').insertAdjacentText('afterbegin','차량 표시 자료 불일치 · 기존 운동 상태 보정으로 열었어요.');
       }
     }
+    if(target.gap&&window.hw4MultiReview){
+      try{
+        target.multi=multiMatch.prepare(window.hw4MultiReview,db,edited,clock,rig,hash,raw,target.gap);
+      }catch(error){
+        console.error('6카메라 매칭 자료를 확인하세요.',error);
+        by('motionBox').insertAdjacentText('afterbegin','6카메라 매칭 자료 불일치 · 기존 차량 표시로 열었어요.');
+      }
+    }
     poses=odometry;layers=target;
     frames=[telemetry,kinematic];
     bind();
   }
 
-  function jump(sample,kind='kinematic'){
+  function jump(sample,kind='kinematic',viewName='chase'){
     if(locked())return;
     stop();
     viewerHome();
@@ -120,16 +325,16 @@ const pathReview=(()=>{
     by('motionMode').value=kind;
     by('motionPredict').checked=true;
     by('motionCompare').checked=true;
-    by('stableLabels').checked=!!id;
-    by('pathMagnify').checked=!!id;
+    by('stableLabels').checked=id!==undefined;
+    by('pathMagnify').checked=id!==undefined;
     stableVehicleUI.focusNearest();
-    if(id)stableVehicleUI.focus(id);
+    if(id!==undefined)stableVehicleUI.focus(id);
     if(!['gs','smooth','surfaceRoad','laneRoad','laneFusion','rightRoad'].includes(by('mode').value)){
       by('mode').value='rightRoad';
       by('mode').dispatchEvent(new Event('change',{bubbles:true}));
     }
     if(yaw!==undefined)orbitTo(yaw,pitch,dist);
-    by('sourceCamera').value='chase';
+    by('sourceCamera').value=viewName;
     by('sourceCamera').dispatchEvent(new Event('change',{bubbles:true}));
     if(kind==='gap'){
       const chosen=gapCases.findIndex(e=>e[2]===tick&&e[3]===id);
@@ -174,6 +379,10 @@ const pathReview=(()=>{
       if(near<=far&&near<best){best=near;hit=car;}
     }
     if(!hit)return;
+    if(isMulti&&!side){
+      hit=multiMatch.mapped(k,hit);
+      if(!hit)return;
+    }
     stop();
     stableVehicleUI.focus(hit.id);
     by('stableLabels').checked=true;
@@ -305,6 +514,7 @@ const pathReview=(()=>{
     evidence.innerHTML='<span>현재 표시</span><output id="gapPresence"></output>'+
       '<span>최근 7프레임</span><output id="gapCount"></output>';
     details.append(evidence);
+    if(layers.multi)multiMatch.bind(toolbar,details,jump);
     details.title='이동은 자차 운동을 뺀 양 끝 위치의 거리입니다. 좌우 흔들림은 두 위치의 중점에서 중간 시각의 차량이 옆으로 벗어난 거리입니다. 실제 위치 오차를 뜻하지 않습니다.';
     details.dataset.motionTitle=details.title;
     const host=by('vTransport')||by('time').parentElement;
@@ -318,21 +528,33 @@ const pathReview=(()=>{
   function sync(kind,active,paired){
     if(!toolbar?.isConnected)return;
     isGap=kind==='gap';
+    isMulti=kind==='multi';
     if(owns(kind))frames=modes(kind).map(name=>layers[name]);
     toolbar.hidden=!active||!owns(kind);
     const reviewing=isGap&&paired&&!toolbar.hidden;
+    const matching=isMulti&&paired&&!toolbar.hidden;
+    if(layers.multi){
+      by('path_multi').setAttribute('aria-pressed',String(matching));
+      by('multiTools').hidden=!matching;
+      by('multiReading').hidden=!matching;
+      if(!matching)by('multi_cases').value='';
+    }
     if(layers.gap){
       by('path_gaps').setAttribute('aria-pressed',String(reviewing));
-      by('pathMotion').hidden=reviewing;
+      by('pathMotion').hidden=reviewing||matching;
       by('gapTools').hidden=!reviewing;
       if(!reviewing)by('gap_cases').value='';
       by('gapReading').hidden=!reviewing;
       for(const child of details.children){
-        if(child.id!=='gapReading'&&child.id!=='pathID')child.hidden=reviewing;
+        if(!['gapReading','multiReading','pathID'].includes(child.id))child.hidden=reviewing||matching;
       }
-      details.title=reviewing?'선택한 ID의 표시 횟수입니다. 나무나 건물에 가려질 수 있습니다.':details.dataset.motionTitle;
+      details.title=matching?'같은 촬영 시각의 관측 링크를 기준으로 비교합니다. 두 위치의 차이는 실제 오차를 뜻하지 않습니다.':
+        reviewing?'선택한 ID의 표시 횟수입니다. 나무나 건물에 가려질 수 있습니다.':details.dataset.motionTitle;
     }
     by('pathClose').hidden=toolbar.hidden||!paired;
+    by('pathClose').textContent=matching?'매칭 후만 보기':'보정 후만 보기';
+    details.setAttribute('aria-label',matching?'선택한 차량의 연결과 추정 위치 비교':reviewing?
+      '선택한 차량의 표시 횟수 비교':'선택 차량의 최근 0.2초 비교');
     details.hidden=toolbar.hidden||!paired||!by('stableLabels').checked;
     if(!by('stableLabels').checked)by('pathMagnify').checked=false;
     by('pathSlow').hidden=toolbar.hidden||!paired;
@@ -365,6 +587,7 @@ const pathReview=(()=>{
     if(!details||details.hidden)return;
     focusId=focus?.id??(preferred?Number(preferred):undefined);
     frameKey=k;
+    if(isMulti){multiMatch.describe(k,focusId,focus);return;}
     if(isGap){
       const predicted=by('motionPredict').checked;
       const entry=(layer,t)=>layer[t].find(o=>o.id===focusId);
@@ -417,11 +640,18 @@ const pathReview=(()=>{
     ctx.stroke();
     ctx.lineWidth=3;ctx.strokeStyle=color;ctx.fillStyle=color;
     ctx.beginPath();ctx.moveTo(0,0);
+    let separate=false;
     for(let i=k-1;i>=Math.max(0,k-18);i--){
       const pt=layer[i].find(v=>v.id===car.id&&v.segment===car.segment);
-      if(!pt||pt.predicted&&!by('motionPredict').checked)break;
+      if(!pt||pt.predicted&&!by('motionPredict').checked){
+        if(!isMulti)break;
+        separate=true;
+        continue;
+      }
       const [px,py]=position(pt,i),dx=px-ax,dy=py-ay;
-      ctx.lineTo(10*(c*dx-s*dy),-10*(s*dx+c*dy));
+      const u=10*(c*dx-s*dy),v=-10*(s*dx+c*dy);
+      if(separate){ctx.moveTo(u,v);ctx.fillRect(u-1,v-1,3,3);separate=false;}
+      else ctx.lineTo(u,v);
     }
     ctx.stroke();
     ctx.beginPath();ctx.arc(0,0,4.2,0,Math.PI*2);ctx.fill();
@@ -439,9 +669,14 @@ const pathReview=(()=>{
     const ctx=zoom.getContext('2d');
     ctx.fillStyle='#0c171e';ctx.fillRect(0,0,W*2,zoom.height);
     ctx.font='19px "Malgun Gothic",sans-serif';ctx.fillStyle='#cad7dc';
-    const pair=frames.map(layer=>layer[k].find(o=>o.id===focusId&&(!o.predicted||by('motionPredict').checked)));
+    const pair=frames.map((layer,i)=>{
+      const o=!i&&isMulti?multiMatch.original(k,focusId):layer[k].find(car=>car.id===focusId);
+      return o&&(!o.predicted||by('motionPredict').checked)?o:null;
+    });
     const present=pair.filter(Boolean);
     zoom.dataset.frame=k;
+    zoom.dataset.before=pair[0]?.id??'';
+    zoom.dataset.after=pair[1]?.id??'';
     zoom.dataset.visible='false';
     zoom.dataset.focus=focusId??'';
     if(frameKey!==k||!present.length){
@@ -456,13 +691,37 @@ const pathReview=(()=>{
       const z=dot(q,c.f);
       return [W/2+F*dot(q,c.r)/z,H/2-F*dot(q,c.u)/z,z];
     });
-    const [x,y,d]=loc.length===1?loc[0]:loc[0].map((a,i)=>(a+loc[1][i])/2);
-    const visible=loc.some(([u,v,z])=>z>.5&&u>=0&&u<W&&v>=0&&v<H);
+    const inFrame=([u,v,z])=>z>.5&&u>=0&&u<W&&v>=0&&v<H;
+    // A cropped pillar observation may contain a visible nose or tail even
+    // though the box centre is outside the image. Use the current visible
+    // extent for framing only. Keep markers on the real projected centre.
+    const framing=loc.map((point,i)=>{
+      if(!isMulti||inFrame(point)||point[2]<=.5)return point;
+      const car=present[i],p=hasSourceCamera()?car.capturePose:car.pose;
+      const [width,length,height]=car.body.size,cs=Math.cos(p[2]),sn=Math.sin(p[2]);
+      let left=W,right=0,top=H,bottom=0;
+      for(const a of [-width/2,width/2])for(const b of [-length/2,length/2])for(const z of [0,height]){
+        const q=world(p[0]+cs*a+sn*b,p[1]-sn*a+cs*b,z,index).map((x,j)=>x-c.eye[j]);
+        const depth=dot(q,c.f);
+        if(depth<=.5)continue;
+        const u=W/2+F*dot(q,c.r)/depth,v=H/2-F*dot(q,c.u)/depth;
+        left=Math.min(left,u);right=Math.max(right,u);top=Math.min(top,v);bottom=Math.max(bottom,v);
+      }
+      return right>left&&bottom>top?[(left+right)/2,(top+bottom)/2,point[2]]:point;
+    });
+    const screen=framing.filter(inFrame);
+    const visible=screen.length>0;
+    const [x,y,d]=visible?screen[0].map((v,i)=>screen.length===1?v:(v+screen[1][i])/2):[W/2,H/2,1];
     zoom.dataset.visible=String(visible);
     // Same crop centre and pixel scale on both halves. Never move an
     // individual image to make its tracked car line up with the other.
     const w=W-176,h=zoom.height;
-    const scale=Math.min(5,Math.max(1,74*d/(F*present[0].body.size[2])));
+    let scale=Math.min(5,Math.max(1,74*d/(F*present[0].body.size[2])));
+    if(screen.length===2&&isMulti){
+      const span=i=>Math.abs(screen[0][i]-screen[1][i]);
+      scale=Math.min(scale,(w-48)/Math.max(1,span(0)),(h-72)/Math.max(1,span(1)));
+    }
+    scale=Math.max(w/W,h/H,scale);
     const sw=w/scale,sh=h/scale;
     const sx=Math.max(0,Math.min(W-sw,x-sw/2)),sy=Math.max(0,Math.min(H-sh,y-sh*.53));
     for(let side=0;side<2;side++){
@@ -488,16 +747,20 @@ const pathReview=(()=>{
           ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
         }
       }
-      const label=(side?'보정 후':'보정 전')+'   #'+focusId+'   '+(!car?'표시 없음':car.predicted?'예측':'관측')+(visible?'   ×'+scale.toFixed(1):'');
+      const name=isMulti?(side?'매칭 후':'매칭 전'):(side?'보정 후':'보정 전');
+      const number=isMulti&&!car?'':'   #'+(car?.id??focusId);
+      const part=isMulti&&car&&visible&&!inFrame(loc[present.indexOf(car)])?
+        (inFrame(framing[present.indexOf(car)])?' · 일부':' · 화면 밖'):'';
+      const label=name+number+'   '+(!car?'표시 없음':car.predicted?'예측':'관측')+part+(visible?'   ×'+scale.toFixed(1):'');
       ctx.font='bold 16px "Malgun Gothic",sans-serif';
       ctx.fillStyle='#081419eb';ctx.fillRect(off,0,ctx.measureText(label).width+24,31);
       ctx.fillStyle=color;ctx.fillText(label,off+10,22);
       if(car)plot(ctx,k,frames[side],car,off,color);
       else{
-        const reason=!side&&reasonText[baselineReasons[k].get(focusId+'/'+present[0].segment)];
-        ctx.fillText('표시 공백',off+w+19,85);
+        const reason=!side&&!isMulti&&reasonText[baselineReasons[k].get(focusId+'/'+present[0].segment)];
+        ctx.fillText(isMulti?'연결 없음':'표시 공백',off+w+19,85);
         ctx.fillStyle='#cad7dc';ctx.font='15px "Malgun Gothic",sans-serif';
-        ctx.fillText(reason||'이 시각의 기록 없음',off+w+19,110);
+        ctx.fillText(isMulti?'같은 관측을 찾지 못함':reason||'이 시각의 기록 없음',off+w+19,110);
       }
     }
     if(!visible)return;
@@ -505,13 +768,18 @@ const pathReview=(()=>{
     for(const off of [0,W]){
       overlay.strokeStyle=off?'#89e5cf':'#ffd392';
       overlay.beginPath();
-      const r=Math.max(14,.9*F*present[0].body.size[2]/Math.max(1,d));
+      const own=pair[Number(off>0)];
+      const [cx,cy,depth]=isMulti&&own?loc[present.indexOf(own)]:[x,y,d];
+      if(depth<=.5||cx<0||cx>=W||cy<0||cy>=H)continue;
+      overlay.save();
+      overlay.rect(off,0,W,H);overlay.clip();overlay.beginPath();
+      const r=Math.max(14,.9*F*(own||present[0]).body.size[2]/Math.max(1,depth));
       for(const sign of [-1,1]){
-        const px=off+x+sign*r;
-        overlay.moveTo(px-4*sign,y-8);overlay.lineTo(px,y-8);
-        overlay.lineTo(px,y+8);overlay.lineTo(px-4*sign,y+8);
+        const px=off+cx+sign*r;
+        overlay.moveTo(px-4*sign,cy-8);overlay.lineTo(px,cy-8);
+        overlay.lineTo(px,cy+8);overlay.lineTo(px-4*sign,cy+8);
       }
-      overlay.stroke();
+      overlay.stroke();overlay.restore();
     }
     overlay.restore();
   }

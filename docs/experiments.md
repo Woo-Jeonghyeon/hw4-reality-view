@@ -196,6 +196,44 @@ python -B -m unittest test_hw4_display
 
 In the local viewer, select `깜빡임 전후` for the paired replay and `20초 전체 재생` to start at zero. Select any of the six camera positions to compare the rectified recording and virtual rendering at the same exposure. The RGB readout measures appearance and depends on lighting, masks and coverage. The sky exporter now rejects samples whose interpolation footprint crosses the image border, so black padding cannot seed the sky texture. Source images and camera caches stay local.
 
+### Six-camera joint matching
+
+Select `6카메라 매칭 전후` in the local viewer and press `20초 전체 재생`. The left pane replays the previous display filter. The right pane shows joint matching at the same time and viewpoint. Select a car or a camera handoff to see its ID, recent path and measurement status. For example, the white SUV at 5.07 seconds keeps ID 67 as it enters the left pillar view. The earlier tracker assigned ID 148.
+
+The matcher predicts one world pose per vehicle from previously accepted positions, velocity and ego motion. It projects the fixed body into each lens and compares it with instance masks, box edges and camera-local track IDs. Each lens can assign at most one detection to each vehicle. A second assignment links provisional 3D tracks to existing identities. Repeated evidence of two distinct cars in one camera vetoes a merge. A brief loss of depth can be bridged by a 2D track or by motion, subject to support, elapsed time and footprint conflicts. The viewer marks predictions separately.
+
+#### What changed in this recording
+
+We selected 45 transitions for 26 vehicles from the original views before scoring the new tracks. At each end, a vehicle needed at least two direct associations and a majority of the available votes within five replay ticks of the reference image. The same 3D ID and segment had to remain present between the two ends. These are visual checks on a development clip. They do not provide independent 3D ground truth.
+
+| Measure | Previous | Joint |
+| --- | ---: | ---: |
+| Continuous handoffs | 25 / 45 | 41 / 45 |
+| ID agreement using the two exact reference frames | 25 / 45 | 36 / 45 |
+| Gaps bounded by the same track and segment | 52 | 38 |
+| Missing vehicle-frames inside those gaps | 113 | 83 |
+| Gaps with both endpoint centres in the chase view | 28 | 21 |
+| Lateral deviation, 95th percentile | 10.89 cm | 6.44 cm |
+| Lateral deviation when the camera set changed, 95th percentile | 11.68 cm | 8.77 cm |
+| Box projection residual, 95th percentile | 12.81 px | 13.20 px |
+
+The four unresolved handoffs all ran from the right pillar to the right repeater. In 59 of 64 separate checks with different vehicles, both sides had enough evidence for a decision. None of those 59 pairs shared an ID.
+
+Lateral deviation is the absolute sideways distance between the middle position and the midpoint of the two endpoints in a 200 ms window, using a common world frame and the ego heading. We paired 6,145 overlapping windows, including 459 with a change of cameras. This measures short-term motion smoothness. Real turns can also increase the value. The projection check compares the bottom centre of a projected 3D box with its detector box across 6,060 paired observations. The slight rise in image error shows that smoother tracks can still miss the observed position.
+
+We also checked 25 of the original gaps with fully visible endpoint boxes at least six pixels across. Both renders used the same sampling grid in each vehicle's interpolated image region. The median peak frame-to-frame RGB change fell from 19.68 to 15.26 on a 0–255 scale. With a tolerance of 0.5, 14 cases improved, three stayed similar and eight worsened. This measure also responds to camera motion, lighting and changes in occlusion.
+
+The joint tracker kept vehicles on screen for longer. Across all six views, predictions after a track's last direct 3D measurement rose from 1,226 to 2,256 vehicle-frames. Some still had 2D support. Others could linger after a vehicle left. Overlapping parked cars near 5.8 seconds still cause gaps. On another 20 seconds from the same drive, gaps fell from 11 to 5 and lateral deviation at the 95th percentile fell from 5.05 to 3.74 cm. That second clip has no handoff labels.
+
+#### Local replay
+
+Run after the previous display export with the same private cache, rig and vehicle data. The six shorter replays must match the corresponding prefix of the full replay, including observation assignments. The matcher reads current and earlier aligned exposures. Later frames are used for evaluation. The background reconstruction, detection cache and browser replay are prepared offline.
+
+```powershell
+python -B export_hw4_joint.py --audit "$work/telemetry.json.gz" --cache "$work/drive.gz" --source "$joint/causal_vehicle_data.js" --before "$joint/gap_vehicle_data.js" --output "$joint/multi_vehicle_data.js" --prefix 36 119 175 285 477 599
+python -B -m unittest test_hw4_joint
+```
+
 ### Occupancy and motion
 
 The local viewer can compare two independent estimates at the same camera exposure. **A** tracks individual vehicles. **B** estimates which parts of space contain vehicles and how those regions move. The public chase video uses A. B runs separately and has no effect on the trajectories or background.

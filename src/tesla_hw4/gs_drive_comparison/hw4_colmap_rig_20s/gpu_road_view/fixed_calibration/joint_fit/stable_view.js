@@ -28,7 +28,7 @@ const stableVehicleUI=(()=>{
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
     select.onchange=()=>{
       preferred=select.value||null;
-      if(preferred&&['gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(preferred&&['multi','gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
       if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
       alignedReview.clear();update();
     };
@@ -145,7 +145,8 @@ const stableVehicleUI=(()=>{
     return focus;
   }
   function draw(c,k,index,offset,objects){
-    const target=alignedReview.sourceId(preferred,offset);
+    const target=preferred&&!offset&&by('motionMode').value==='multi'?
+      String(multiMatch.original(k,Number(preferred))?.id??''):alignedReview.sourceId(preferred,offset);
     const focus=!offset&&by('motionCompare').checked?
       (target?objects.find(o=>String(o.id)===target):null):describe(objects,k);
     if(!labels?.checked||!objects.length||bar.hidden||pathReview.magnified())return;

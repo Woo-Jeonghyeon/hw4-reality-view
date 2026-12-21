@@ -256,10 +256,10 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #pathSlow[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .viewer #pathReading #pathExceptions{display:inline-flex;gap:6px;margin:0 0 0 auto;align-items:center;font-size:12px}
 .viewer #pathExceptions button{font-size:12px;padding:5px 8px}
-.viewer #path_gaps{border-color:#40756f;color:var(--accent);font-weight:600}
-.viewer #path_gaps[aria-pressed=true]{background:#244742;color:#dcfff7}
-.viewer :is(#pathMotion,#gapTools,#gapReading){display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;max-width:100%}
+.viewer :is(#path_gaps,#path_multi){border-color:#40756f;color:var(--accent);font-weight:600}
+.viewer :is(#path_gaps,#path_multi)[aria-pressed=true]{background:#244742;color:#dcfff7}
+.viewer :is(#pathMotion,#gapTools,#gapReading,#multiTools,#multiReading){display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;max-width:100%}
 .viewer #gapReading output{margin-right:12px}
-.viewer #gap_cases{font-size:13px;line-height:1.25;max-width:100%;padding:6px 8px;background:#192830;color:#e0f2ef;border:1px solid #385252;border-radius:7px}
+.viewer :is(#gap_cases,#multi_cases){font-size:13px;line-height:1.25;max-width:100%;padding:6px 8px;background:#192830;color:#e0f2ef;border:1px solid #385252;border-radius:7px}
 @media(max-width:1180px){.viewer .v-head{flex-wrap:wrap;padding:10px 0;gap:10px}}
 @media(max-width:690px){.viewer #vOpen{width:100%;margin:0}.viewer #vOpen button{flex:1 0 auto;font-size:13px;padding:8px 9px}}

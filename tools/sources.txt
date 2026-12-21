@@ -80,6 +80,7 @@ evaluate_hw4_stability.py
 export_hw4_aligned.py
 export_hw4_continuity.py
 export_hw4_display.py
+export_hw4_joint.py
 export_hw4_motion.py
 export_hw4_observed_sky.py
 export_hw4_occ.py
@@ -119,6 +120,8 @@ hw4_ground_spacing.py
 hw4_ground_spacing_metrics.py
 hw4_hold.py
 hw4_hybrid_observations.py
+hw4_joint_footprints.py
+hw4_joint_matching.py
 hw4_lane_fragments.py
 hw4_left_history_patch.py
 hw4_live_vehicles.py
@@ -290,6 +293,7 @@ test_hw4_detection_audit.py
 test_hw4_display.py
 test_hw4_ego_dynamics.py
 test_hw4_hold.py
+test_hw4_joint.py
 test_hw4_near_vehicles.py
 test_hw4_occ_replay.py
 test_hw4_occupancy.py
