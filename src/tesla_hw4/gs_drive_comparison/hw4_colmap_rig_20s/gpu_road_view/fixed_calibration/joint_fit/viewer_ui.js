@@ -9,7 +9,7 @@
   head.innerHTML=`
     <span class="v-brand">${svg("M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5")}</span>
     <h1>HW4 <span>리얼리티 뷰</span></h1>
-    <div class="v-meta">카메라 6대 <i></i> 640 × 360 <i></i> 목표 30 fps <span id="vCadence" title="재생 중 최근 1초간 뷰어가 갱신한 서로 다른 프레임 수"></span></div>
+    <div class="v-meta">카메라 6대 <i></i> 640 × 360 <span id="vCadence" title="재생 중 최근 1초간 뷰어가 갱신한 서로 다른 프레임 수"></span></div>
     <div id="vOpen"></div>`;
   const main=document.createElement('section');
   main.className='v-grid';
@@ -20,23 +20,29 @@
      <div id="vTransport"><div id="vStepper"><button id="vPrev" aria-label="이전 프레임" title="이전 프레임">${svg('M5 5v14M19 5l-11 7 11 7Z')}</button>
        <button id="vNext" aria-label="다음 프레임" title="다음 프레임">${svg('M19 5v14M5 5l11 7-11 7Z')}</button></div>
        <div class="v-clock"><span id="vClock"></span><span> / 20.00초</span></div>
+       <select id="vJumps" aria-label="장면 이동" title="장면 이동"><option value="">장면 이동</option></select>
      </div>
-     <div id="vJumps" role="group" aria-label="주요 시점"><span>바로가기</span></div>
      <div id="vNotes"></div>
    </section>
    <aside class="v-side">
      <h2>${svg('M3 6h4m4 0h10M7 4h4v4H7zM3 17h10m4 0h4M13 15h4v4h-4z')} 보기 설정</h2>
-     <fieldset id="vSteps"><legend>사진 노면 단계와 비교</legend>
+     <fieldset id="vVehicles"><legend>차량</legend></fieldset>
+     <fieldset id="vLayers"><legend>배경</legend>
+       <label><input type="checkbox" id="vPhoto">사진 노면</label>
+     </fieldset>
+     <details id="vTrackOptions"><summary>차량 추적과 외형</summary><div id="vTrackSettings"></div></details>
+     <details id="vSceneOptions"><summary>노면과 배경 설정</summary>
+      <fieldset id="vSteps"><legend>노면 단계</legend>
        <div id="vSelect"></div>
        <div class="v-nav"><button id="vBack" type="button">‹ 이전</button><span id="vOrder" aria-live="polite"></span><button id="vForward" type="button">다음 ›</button></div>
        <span id="vModel"></span>
-     </fieldset>
-     <fieldset id="vLayers"><legend>장면</legend>
-       <label><input type="checkbox" id="vPhoto">사진 노면</label>
-     </fieldset>
-     <fieldset id="vVehicles"><legend>차량</legend></fieldset>
-     <fieldset id="vInspect"><legend>검토</legend></fieldset>
-     <details id="vMore"><summary>세부 설정</summary><div id="vExtras"></div></details>
+      </fieldset>
+      <div id="vBackground"></div>
+     </details>
+     <details id="vMore"><summary>실험과 비교</summary>
+       <fieldset id="vInspect"><legend>비교 도구</legend></fieldset>
+       <div id="vExtras"></div>
+     </details>
    </aside>`;
   const mount=(id,...nodes)=>by(id).append(...nodes);
   const rename=(id,s)=>{const b=by(id); b.textContent=s;return b};
@@ -70,25 +76,33 @@
   by('vPrev').onclick=()=>seek(Number(by('time').value)-1);
   by('vNext').onclick=()=>seek(Number(by('time').value)+1);
   for(const [k,name] of [[0,'처음'],[37,'픽업 전환'],[112,'노란선'],[195,'검은 차'],[270,'야자수'],[298,'줄기 비교'],[340,'중앙분리대'],[413,'점선'],[599,'마지막']]){
-    const b=document.createElement('button');
-    b.dataset.frame=k;
-    b.textContent=(k/30).toFixed(2)+'초 · '+name;
-    b.onclick=()=>seek(k);
-    mount('vJumps',b);
+    by('vJumps').add(new Option((k/30).toFixed(2)+'초 · '+name,String(k)));
   }
+  by('vJumps').onchange=event=>{
+    const menu=event.target;
+    if(menu.value!=='')seek(Number(menu.value));
+    menu.value='';
+  };
   mount('vNotes',by('state'));
-  by('vNotes').insertAdjacentHTML('beforeend','<span id="vHint"></span>');
-  row('jointRefined','공동 3DGS 개선본','같은 시점에서 배경을 교체합니다. 끄면 기존 공동 학습 결과를 봅니다.','vLayers');
-  row('boundaryFit','지면·지상 경계 공동 최적화','끄면 직전 지상 개선본으로 돌아갑니다. 멀리 있는 잔디는 깊이 오차가 커질 수 있습니다.','vLayers');
-  row('rangeVerge','원거리 잔디 완화 · 실험','모델 3에서 추가한 잔디 표본만 자차 기준 12~16m에 걸쳐 줄입니다. 먼 곳에 빈틈이 늘 수 있습니다.','vLayers');
+  row('jointRefined','공동 3DGS 개선본','같은 시점에서 배경을 교체합니다. 끄면 기존 공동 학습 결과를 봅니다.','vBackground');
+  row('boundaryFit','지면·지상 경계 공동 최적화','끄면 직전 지상 개선본으로 돌아갑니다. 멀리 있는 잔디는 깊이 오차가 커질 수 있습니다.','vBackground');
+  row('rangeVerge','원거리 잔디 완화 · 실험','모델 3에서 추가한 잔디 표본만 자차 기준 12~16m에 걸쳐 줄입니다. 먼 곳에 빈틈이 늘 수 있습니다.','vBackground');
   mount('vNotes',by('jointNotice'),by('egoReview'),by('vehicleTrace'));
+  const telemetry=document.createElement('details');
+  telemetry.id='vTelemetry';
+  telemetry.innerHTML='<summary>자차 주행 정보</summary>';
+  by('egoValues').before(telemetry);
+  telemetry.append(by('egoValues'));
   row('showSky','관측된 하늘','','vLayers');
-  row('currentRaw','원거리 카메라 영상','멀리 있는 배경을 원본 영상으로 보완합니다.','vLayers');
+  row('currentRaw','원거리 카메라 영상','멀리 있는 배경을 원본 영상으로 보완합니다.','vBackground');
   row('vehicles','주변 차량 표시','저장된 궤적에 따라 주변 차량을 표시합니다.','vVehicles');
   mount('vVehicles',by('motionBox'));
-  row('simpleBodies','단순 3D 차체','체크를 풀면 원본 카메라에서 관측한 사진을 사용합니다. 차량 궤적과 크기는 그대로입니다.','vVehicles');
-  mount('vVehicles',by('photoStyle'),by('photoTruck'));
-  row('egoShadow','자차 그림자','','vVehicles');
+  // Reuse the live controls. The playback, query links and review presets
+  // refer to these exact elements, including when the panel is collapsed.
+  mount('vTrackSettings',by('motionMode'),by('motionHint'),by('motionCompare').closest('label'));
+  row('simpleBodies','단순 3D 차체','체크를 풀면 원본 카메라에서 관측한 사진을 사용합니다. 차량 궤적과 크기는 그대로입니다.','vTrackSettings');
+  mount('vTrackSettings',by('photoStyle'),by('photoTruck'));
+  row('egoShadow','자차 그림자','','vTrackSettings');
   row('fixedDiff',null,'같은 시각과 같은 시점의 두 장면을 비교합니다.','vInspect');
   row('registration','차선 시간 정합','','vExtras');
   row('frontLock','전방 노면 고정','','vExtras');
@@ -152,7 +166,6 @@
     fire(modeBox);sync();
   };
   const controls=by('vViews').querySelectorAll('button');
-  const marks=by('vJumps').querySelectorAll('button');
   function sync(){
     const chase=camera.value==='chase';
     const step=stepKeys.indexOf(modeBox.value);
@@ -172,14 +185,13 @@
     }
     for(const b of controls)b.setAttribute('aria-pressed',String(camera.value===b.dataset.camera));
     by('vOrbit').hidden=!chase;
-    by('vHint').textContent=chase?'드래그로 회전  ·  우클릭 드래그로 이동  ·  휠로 확대':'렌즈 왜곡을 보정한 원본과 같은 시각·화각의 가상 화면입니다. 카메라별 기록 번호는 다를 수 있습니다.';
-    by('vInspect').hidden=!by('vInspect').querySelector('label:not([hidden])');
+    by('vStage').title=chase?'드래그로 회전  ·  우클릭 드래그로 이동  ·  휠로 확대':'렌즈 왜곡을 보정한 원본과 같은 시각·화각의 가상 화면입니다. 카메라별 기록 번호는 다를 수 있습니다.';
+    by('vInspect').hidden=!by('vInspect').querySelector('label:not([hidden]),button:not([hidden])');
     by('vPrev').disabled=by('vNext').disabled=by('time').disabled;
-    for(const b of marks)b.disabled=by('time').disabled;
+    by('vJumps').disabled=by('time').disabled;
   }
   const syncTime=()=>{
     const f=Number(by('time').value);
-    for(const b of marks)b.classList.toggle('v-current',Number(b.dataset.frame)===f);
     by('time').style.setProperty('--pos',f/599*100+'%');
     by('time').setAttribute('aria-valuetext',by('stamp').textContent);
   };

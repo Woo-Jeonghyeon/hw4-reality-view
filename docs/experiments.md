@@ -234,6 +234,19 @@ python -B export_hw4_joint.py --audit "$work/telemetry.json.gz" --cache "$work/d
 python -B -m unittest test_hw4_joint
 ```
 
+### Viewer controls
+
+Open the local viewer to play the 20-second drive. The four main checkboxes control surrounding vehicles, predicted poses between observations, road photos and observed sky. The scene menu (`장면 이동`) next to the clock jumps to a recorded event. Click a vehicle in the six-camera tracker to inspect its ID and motion state.
+
+| Expand | Controls |
+| --- | --- |
+| 차량 추적과 외형 | Tracker versions, side-by-side tracking, body appearance and shadow |
+| 노면과 배경 설정 | Road versions, Gaussian background and distant imagery |
+| 실험과 비교 | Additional comparisons and calibration controls |
+| 자차 주행 정보 | Speed, steering angle, yaw rate, acceleration and track counts |
+
+The layout change keeps the recorded vehicle estimates, scene, calibration and rendering resolution unchanged.
+
 ### Vehicle motion classification
 
 In the local viewer, select a vehicle in the joint matching view. Its camera history and last measurement appear alongside its motion state. At 5.07 seconds, ID 67 has just reappeared in the left pillar camera. The tracker bridged eight display frames between the two direct 3D measurements. The camera-local IDs can differ even when the 3D identity stays the same.

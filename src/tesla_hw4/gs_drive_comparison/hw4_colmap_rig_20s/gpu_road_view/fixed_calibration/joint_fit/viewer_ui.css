@@ -7,7 +7,7 @@ main.viewer{--accent:#7fe3ca;--line:#29373f;--muted:#97abb6;--panel:#121b21;--de
 .viewer button:disabled,.viewer label:has(input:disabled){opacity:.48;cursor:not-allowed}
 .viewer :is(button,input,summary,a):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .viewer svg{flex:none}
-.viewer .v-head,.viewer .v-camera,.viewer #vOrbit,.viewer #vViews,.viewer #vTransport,.viewer #vStepper,.viewer #vJumps,.viewer .v-meta{display:flex;align-items:center;gap:8px}
+.viewer .v-head,.viewer .v-camera,.viewer #vOrbit,.viewer #vViews,.viewer #vTransport,.viewer #vStepper,.viewer .v-meta{display:flex;align-items:center;gap:8px}
 .viewer .v-head{gap:14px;min-height:74px;border-bottom:1px solid var(--line);margin-bottom:20px}
 .viewer .v-brand{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;color:var(--accent);background:#17312f;border:1px solid #27514e}
 .viewer .v-brand svg{width:25px;height:25px}
@@ -29,8 +29,8 @@ main.viewer{--accent:#7fe3ca;--line:#29373f;--muted:#97abb6;--panel:#121b21;--de
 .viewer #vOrbit button:hover{background:#1a262e}
 .viewer #vStage{margin-top:11px}
 .viewer #vStage #stage{border-radius:10px;overflow:hidden;max-width:100%;width:100%;margin:auto}
-.viewer #vStage #stage.single{max-width:min(100%,max(520px,calc((100dvh - 318px)*1.77778)))}
-.viewer #vStage #sourceWrap:not(.source-compare):has(#stage.single){max-width:min(100%,max(520px,calc((100dvh - 318px)*1.77778)));margin:auto}
+.viewer #vStage #stage.single{max-width:min(100%,max(520px,calc((100dvh - 300px)*1.77778)))}
+.viewer #vStage #sourceWrap:not(.source-compare):has(#stage.single){max-width:min(100%,max(520px,calc((100dvh - 300px)*1.77778)));margin:auto}
 .viewer #sourceWrap .labels{color:#bbd1d6;margin:0 0 7px;width:100%;max-width:none}
 .viewer #sourceWrap .labels b,.viewer #sourceRaw b{font-size:13px;line-height:1.4;font-weight:550}
 .viewer #sourceRaw b{display:block;margin-bottom:7px;color:var(--accent)}
@@ -63,10 +63,6 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #time::-webkit-slider-thumb{appearance:none;width:14px;height:14px;background:var(--accent);border-radius:50%;margin-top:-4.5px;border:2px solid #a8fae7}
 .viewer .v-clock{color:#8399a5;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;min-width:127px}
 .viewer #stamp{color:#e4eff3;font-weight:600}
-.viewer #vJumps{flex-wrap:wrap;gap:6px}
-.viewer #vJumps span{font-size:13px;color:var(--muted);margin-right:4px}
-.viewer #vJumps button{font-size:13px;padding:7px 9px;color:#b9cbd3;background:var(--panel)}
-.viewer #vJumps button:hover,.viewer #vJumps button.v-current{color:var(--accent);background:#1a2a2d;border-color:#3a605b}
 .viewer #vNotes{color:var(--muted);margin:14px 0 0;line-height:1.5;font-size:13px}
 .viewer #state:not(:empty){display:block;color:#f1cf91;margin-bottom:6px}
 .viewer .v-side{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
@@ -80,9 +76,9 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer .v-side input[type=checkbox]{appearance:none;display:grid;place-items:center;border:1.5px solid #5a737d;border-radius:5px;width:19px;height:19px;background:#0e171d}
 .viewer .v-side input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
 .viewer .v-side input[type=checkbox]:checked:after{content:"";width:9px;height:5px;border:solid #092c25;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
-.viewer #vMore summary{cursor:pointer;padding:16px 0 0;color:#bccbd1;font-size:14px;list-style:none}
-.viewer #vMore summary:after{content:"＋";float:right;color:var(--muted)}
-.viewer #vMore[open] summary:after{content:"−"}
+.viewer .v-side>details>summary{cursor:pointer;padding:14px 0;color:#ccd9df;font-size:14px;list-style:none}
+.viewer .v-side>details>summary:after{content:"＋";float:right;color:var(--muted)}
+.viewer .v-side>details[open]>summary:after{content:"−"}
 .viewer #vExtras{margin:10px 0 0}
 .viewer #manualRoad{width:100%;margin:7px 0;font-size:13px;color:var(--accent)}
 .viewer #liveStats{display:block;font-size:12px;line-height:1.6;color:var(--muted)}
@@ -91,9 +87,7 @@ body[data-rendered] .viewer .v-loading{display:none}
 @media(max-width:1150px){
  .viewer .v-grid{gap:16px}
  .viewer #vViews button{padding:8px 7px;font-size:13px}
- .viewer #vJumps span{display:none}
  .viewer .v-side{padding:16px}
- .viewer #vJumps button{font-size:12px;padding:7px}
 }
 @media(max-height:800px){
  .viewer .v-head{min-height:63px;margin-bottom:14px}
@@ -104,10 +98,9 @@ body[data-rendered] .viewer .v-loading{display:none}
 }
 @media(max-width:915px){
  .viewer .v-grid{grid-template-columns:minmax(0,1fr)}
- .viewer .v-side{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
- .viewer .v-side h2,.viewer #vMore{grid-column:1/-1}
+ .viewer .v-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .viewer .v-side h2,.viewer .v-side>details{grid-column:1/-1}
  .viewer .v-side fieldset{padding:0 0 8px}
- .viewer #vMore summary{padding-top:2px}
  .viewer .v-meta{display:none}
 }
 @media(max-width:640px){
@@ -116,7 +109,7 @@ body[data-rendered] .viewer .v-loading{display:none}
  .viewer .v-brand svg{width:18px;height:18px}
  .viewer h1{font-size:17px}
  .viewer h1 span{margin-left:2px}
- .viewer button,.viewer #vViews button,.viewer #vJumps button,.viewer #vOrbit button{padding:7px 8px;font-size:12px}
+ .viewer button,.viewer #vViews button,.viewer #vOrbit button{padding:7px 8px;font-size:12px}
  .viewer .v-camera{gap:6px}
  .viewer #vViews{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
  .viewer #vViews button{padding-inline:3px}
@@ -132,8 +125,6 @@ body[data-rendered] .viewer .v-loading{display:none}
  .viewer .v-side label{font-size:13px;gap:8px;min-height:34px}
  .viewer .v-side h2{margin:0 0 4px;font-size:16px}
  .viewer #vNotes{font-size:12px}
- .viewer #vJumps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
- .viewer #vJumps button{padding:6px 2px}
 }
 
 .viewer #vSteps{grid-column:1/-1}
@@ -146,11 +137,11 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #vOrder{color:var(--accent);font-size:13px;font-variant-numeric:tabular-nums}
 .viewer #vModel{display:block;font-size:12px;color:#adc4cc;margin-top:9px}
 
-.viewer #motionBox{clear:both;margin:3px 0;padding:8px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.viewer #motionBox{clear:both}
 .viewer #motionMode{width:100%;max-width:100%;background:#101b22;color:#ebf4f5;border:1px solid #48616d;border-radius:7px;padding:8px;font:inherit;font-size:14px}
 .viewer #motionHint,.viewer #motionStatus:not(:empty){display:block;margin:6px 0 2px;color:#9bb2be;font-size:12px;line-height:1.55}
 .viewer #motionStatus:not(:empty){color:var(--accent);font-variant-numeric:tabular-nums}
-.viewer #motionBox label{font-size:13px;min-height:30px}
+.viewer #motionBox label{font-size:14px}
 .viewer #motionBox label:has(:disabled){opacity:.54}
 
 .viewer #vehicleTrace{margin-top:15px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:11px 16px}
@@ -266,3 +257,41 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer :is(#gap_cases,#multi_cases){font-size:13px;line-height:1.25;max-width:100%;padding:6px 8px;background:#192830;color:#e0f2ef;border:1px solid #385252;border-radius:7px}
 @media(max-width:1180px){.viewer .v-head{flex-wrap:wrap;padding:10px 0;gap:10px}}
 @media(max-width:690px){.viewer #vOpen{width:100%;margin:0}.viewer #vOpen button{flex:1 0 auto;font-size:13px;padding:8px 9px}}
+/* Keep playback and the selected vehicle in view. Comparison controls
+   stay available in their respective modes. */
+.viewer #vJumps{max-width:99px;min-width:0;font:inherit;font-size:13px;color:#c0d3da;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px;cursor:pointer}
+.viewer #vJumps option{color:var(--muted)}
+.viewer #vVehicles,.viewer #vLayers{padding:12px 0 14px}
+.viewer .v-side>details{min-width:0;grid-column:1/-1}
+.viewer .v-side>details+details{border-top:1px solid var(--line)}
+.viewer .v-side>details>summary:hover,.viewer .v-side>details[open]>summary{color:var(--accent)}
+.viewer .v-side>details[open]{padding-bottom:9px}
+.viewer #vBackground{padding-top:6px}
+.viewer #vTrackSettings #motionMode{font-size:13px}
+.viewer #vTrackSettings #motionHint{margin:8px 0}
+.viewer .v-side:has(#motionBox[hidden]) #vTrackSettings :is(#motionMode,#motionHint,label:has(#motionCompare)){display:none}
+.viewer #motionStatus:not(:empty){margin:2px 0 0}
+.viewer #vTelemetry{order:2}
+.viewer #vTelemetry summary{cursor:pointer;color:var(--muted);font-size:13px;width:fit-content}
+.viewer #vTelemetry[open] summary{margin-bottom:8px}
+.viewer #vTelemetry summary:hover{color:var(--accent)}
+.viewer #vNotes{margin-top:6px}
+.viewer #vNotes #egoReview{margin-top:0}
+.viewer #stableReview{padding-top:8px}
+.viewer #stableCounts{display:none}
+.viewer #vNotes:has(#vTelemetry[open]) #stableCounts{display:block}
+.viewer #pathExamples:has(#pathClose[hidden]):has(#pathPickHint:not([hidden])){display:none}
+.viewer #pathExamples #pathPickHint,
+.viewer .v-main:has(#pathExamples:not([hidden]) #pathClose:not([hidden])) #stableSingle{display:none}
+.viewer #multiTools strong,.viewer #gapTools strong{display:none}
+.viewer #vStage #sourceWrap:not(.source-compare):has(#stage.single) .labels{display:none}
+@media(max-width:915px){
+ .viewer .v-side{row-gap:0}
+ .viewer .v-side>details>summary{padding:11px 0}
+}
+@media(max-width:640px){
+ .viewer #vJumps{margin-left:auto;max-width:88px;padding:7px 5px;font-size:12px}
+ .viewer .v-clock{font-size:12px;min-width:0}
+ .viewer .v-head #vOpen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .viewer .stableSummary output{width:100%}
+}
