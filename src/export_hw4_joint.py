@@ -12,13 +12,16 @@ from hw4_ego_dynamics import EgoClock
 from hw4_fixed_calibration import RIG_PATH
 from hw4_joint_matching import JointTracker
 from hw4_joint_state import MotionBank
+from hw4_world_motion import WorldMotionBank
 
 
 def replay(db, before, cache, stop):
     models = {c:np.asarray(v) for c,v in json.loads(RIG_PATH.read_bytes())['models'].items()}
-    clock = EgoClock.recording(db['seq'][:stop])
+    clock = EgoClock.recording(db['seq'][:stop], clip=db.get('validation_clip', 'clip_00'))
     tracker = JointTracker(models, db['hz'])
     motion = MotionBank(models)
+    world = WorldMotionBank(models)
+    before_world = []
     frames, links, assigned, times = [], [], [], []
     archive = {}
     with gzip.open(cache, 'rt', encoding='ascii') as stream:
@@ -39,6 +42,8 @@ def replay(db, before, cache, stop):
                      for det in objects}
             sizes = [np.asarray(tracker.states[tuple(row[:2])].body['size']) for row in result]
             result = motion.step(stamp/db['hz'], ego, delay, result, views, boxes, sizes)
+            before_world.append(result)
+            result = world.step(stamp/db['hz'], ego, delay, result, views, boxes, sizes)
             times.append((perf_counter()-start)*1000.)
             for row in result:
                 key = '%d/%d' % tuple(row[:2])
@@ -49,7 +54,7 @@ def replay(db, before, cache, stop):
             links.append(source)
             assigned.append(views)
     return dict(seq=db['seq'][:stop], rig=db['rig'], frames=frames, bodies=archive,
-                links=links, assigned=assigned), times
+                links=links, assigned=assigned, beforeWorld=before_world), times
 
 
 def validate(db, before, source):
@@ -88,7 +93,7 @@ def main():
         if not 0 < length < n:
             p.error('invalid prefix length')
         short, _ = replay(db, before, args.cache, length)
-        for name in ('seq', 'frames', 'links', 'assigned'):
+        for name in ('seq', 'frames', 'beforeWorld', 'links', 'assigned'):
             if short[name] != full[name][:length]:
                 raise ValueError(f'prefix mismatch {name} at {length}')
         if any(full['bodies'][i] != v for i,v in short['bodies'].items()):

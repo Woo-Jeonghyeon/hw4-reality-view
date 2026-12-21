@@ -68,7 +68,7 @@ def matched_inputs(db, doc, digest):
 def run_forward(db, models, stop=None):
     """Replay only the supplied prefix. Count estimation time separately."""
     seq = db['seq'][:stop]
-    sensor = EgoClock.recording(seq)
+    sensor = EgoClock.recording(seq, clip=db.get('validation_clip', 'clip_00'))
     motion = CausalMotion(models, db['hz'])
     poses, results, timings = [], [], []
     for k, s in enumerate(seq):

@@ -228,9 +228,9 @@ class EgoClock:
         return self.current
 
     @classmethod
-    def recording(cls, sequences, path=DATA, **options):
+    def recording(cls, sequences, path=DATA, *, clip='clip_00', **options):
         start=int(sequences[0])
-        return cls(telemetry(start-360,int(sequences[-1]),path),start,**options)
+        return cls(telemetry(start-360,int(sequences[-1]),path,clip=clip),start,**options)
 
 
 def paint_groups(packet, masks):

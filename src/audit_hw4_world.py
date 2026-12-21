@@ -1,0 +1,180 @@
+"""Paired stability and image checks for one exported six-camera motion replay.
+
+Read-only. All windows use a single ID and segment, consecutive display
+samples and (for state-specific metrics) a single state throughout the window.
+Repeating windows overlap. These are consistency checks, not ground truth.
+"""
+import argparse
+from collections import defaultdict, deque
+import gzip
+from hashlib import sha256
+import json
+from math import cos, degrees, sin
+from pathlib import Path
+
+import numpy as np
+
+from audit_hw4_path import collision_pairs, project_boxes
+from hw4_ego_dynamics import EgoClock
+from hw4_fixed_calibration import RIG_PATH
+from hw4_vehicle_motion import angle, world_pose
+
+
+def read_export(path):
+    text = path.read_text(encoding="ascii").strip()
+    return json.loads(text.removeprefix("window.hw4MultiReview=").rstrip(";"))
+
+
+def summarize(samples):
+    """Paired sample counts and quantiles. Missing groups have no quantiles."""
+    result = {}
+    for name, values in sorted(samples.items()):
+        if not values:
+            continue
+        q = np.percentile(values, [50, 95, 99], axis=0)
+        result[name] = dict(n=len(values), median=q[0].tolist(), p95=q[1].tolist(),
+                            p99=q[2].tolist())
+    return result
+
+
+def consistent(track, state):
+    return all(t[1] == state for t in track)
+
+
+def measure(track, keys, values):
+    """The last seven display samples span 200 ms at 30 Hz."""
+    if len(track) >= 7:
+        window = list(track)[-7:]
+        _, state, _, _ = window[-1]
+        groups = (*keys, state) if consistent(window, state) else keys
+        a, b, c = window[0][2], window[3][2], window[-1][2]
+        h = window[3][3]
+        x, y = np.array([[cos(h), -sin(h)], [sin(h), cos(h)]]) @ (
+            b[:, :2] - (a[:, :2] + c[:, :2]) * .5).T
+        turn = [abs(degrees(angle(m - p) + angle(m - q)) * .5)
+                for p, m, q in zip(a[:, 2], b[:, 2], c[:, 2])]
+        for key in groups:
+            values[key + ".lateral_cm"].append(abs(x) * 100.)
+            values[key + ".longitudinal_cm"].append(abs(y) * 100.)
+            values[key + ".heading_deg"].append(turn)
+    if len(track) == 16:
+        delta = track[-1][2][:, :2] - track[0][2][:, :2]
+        dist = np.linalg.norm(delta, axis=1)
+        for key in keys:
+            values[key + ".distance_500ms_m"].append(dist)
+        if consistent(track, "stopped"):
+            values["stopped.distance_500ms_m"].append(dist)
+
+
+def pixel_errors(views, models, values):
+    """Same detected bottom-centres against the two capture-time projections."""
+    skipped = 0
+    for camera, samples in views.items():
+        before, after, sizes, targets, groups = zip(*samples)
+        boxes = [project_boxes(models[camera], np.asarray(p), np.asarray(sizes))
+                 for p in (before, after)]
+        visible = (boxes[0][:, 2] > .3) & (boxes[1][:, 2] > .3)
+        skipped += int(np.count_nonzero(~visible))
+        errors = np.stack([np.linalg.norm(p[:, :2] - targets, axis=1)
+                           for p in boxes], axis=1)
+        for mask, pair, names in zip(visible, errors, groups):
+            if mask:
+                for name in names:
+                    values[name + ".contact_px"].append(pair)
+    return skipped
+
+
+def evaluate(db, replay, models, poses, cohorts=None):
+    if db["fps"] != 30 or db["seq"] != replay["seq"] or replay["rig"] != db["rig"]:
+        raise ValueError("incompatible synchronized replay")
+    groups = defaultdict(list)
+    for name, keys in (cohorts or {}).items():
+        for key in keys:
+            groups[key].append(name)
+    sizes = {tuple(map(int, key.split("/"))): np.asarray(x["size"])
+             for key, x in replay["bodies"].items()}
+    recent = defaultdict(lambda: deque(maxlen=16))
+    values, views = defaultdict(list), defaultdict(list)
+    status = defaultdict(int)
+    total = predicted = 0
+    seen = set()
+    packets = zip(replay["beforeWorld"], replay["frames"], replay["assigned"],
+                  db["images"], poses, db["seq"], strict=True)
+    for k, (old, new, assigned, images, ego, _) in enumerate(packets):
+        if len({r[0] for r in old}) != len(old):
+            raise ValueError(f"duplicate identity at {k}")
+        if collision_pairs(new, sizes) - collision_pairs(old, sizes):
+            raise ValueError(f"new overlap at {k}")
+        boxes = {(cam, o["id"]): o["box"] for cam, objects in images.items()
+                 for o in objects}
+        for a, b, refs in zip(old, new, assigned, strict=True):
+            if a[:2] != b[:2] or a[12:] != b[12:] or not np.isfinite([a[2:12], b[2:12]]).all():
+                raise ValueError(f"identity, visibility or state changed, or invalid pose at {k}")
+            key = tuple(a[:2])
+            seen.add(key)
+            names = ("all", *groups[key])
+            state = a[13]
+            status[state] += 1
+            total += 1
+            history = recent[key]
+            if history and k != history[-1][0] + 1:
+                history.clear()
+            pair = np.array([[*xy, yaw] for xy, yaw in
+                             (world_pose(r[2:5], ego) for r in (a, b))])
+            if state == "stopped" and history and history[-1][1] == state:
+                step = np.linalg.norm(pair[:, :2] - history[-1][2][:, :2], axis=1)
+                values["stopped.step_m"].append(step)
+                if a[12] and not refs:
+                    values["stopped.blind_step_m"].append(step)
+            history.append((k, state, pair, ego[2]))
+            measure(history, names, values)
+            if a[12]:
+                predicted += 1
+                continue
+            for cam, num in refs:
+                l, t, r, bot = boxes[cam, num]
+                if min(l, t, 640 - r, 416 - bot) < 3 or min(r - l, bot - t) < 6:
+                    continue
+                views[cam].append((a[5:8], b[5:8], sizes[key], ((l+r)*.5, bot),
+                                   (*names, state, "camera." + cam)))
+    skipped = pixel_errors(views, models, values)
+    counts = {key: len(x) for key, x in values.items()}
+    diagnostics = {}
+    for field, threshold in [("stopped.step_m", .001), ("all.lateral_cm", 10.),
+                             ("moving.lateral_cm", 10.), ("all.contact_px", 25.)]:
+        if counts.get(field):
+            diagnostics[field] = dict(threshold=threshold,
+                                      above=(np.array(values[field]) > threshold).sum(0).tolist())
+    return dict(order=["before", "after"], frames=len(db["seq"]), rows=total,
+                predicted=predicted, segments=len(seen), states=dict(status),
+                behind_camera=skipped, metrics=summarize(values), diagnostics=diagnostics)
+
+
+def display_poses(db):
+    if "odometry" in db:
+        return np.asarray(db["odometry"], float)
+    clock = EgoClock.recording(db["seq"], clip=db.get('validation_clip', 'clip_00'))
+    return [clock.advance(s).pose(max(0., k/db["fps"] - (s-db["seq"][0])/db["hz"]))
+            for k, s in enumerate(db["seq"])]
+
+
+def audit(db, replay, cohorts=None):
+    data = RIG_PATH.read_bytes()
+    if sha256(data).hexdigest() != replay["rig"]:
+        raise ValueError("calibration mismatch")
+    models = {name: np.asarray(v) for name, v in json.loads(data)["models"].items()}
+    return evaluate(db, replay, models, display_poses(db), cohorts)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--audit", required=True, type=Path, help="aligned vehicle evidence (.json.gz)")
+    p.add_argument("--replay", required=True, type=Path, help="paired export from export_hw4_joint.py")
+    args = p.parse_args()
+    db = json.loads(gzip.decompress(args.audit.read_bytes()))
+    report = audit(db, read_export(args.replay))
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

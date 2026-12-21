@@ -215,7 +215,7 @@ def generate(replay, timeline, db, models, offsets, detector, *, review_only=Fal
     from evaluate_hw4_stability import pack_surfaces
     seq = replay.frames
     fps = timeline['fps']
-    clock = EgoClock.recording(seq)
+    clock = EgoClock.recording(seq, clip=db.get('validation_clip', 'clip_00'))
     run = AlignedVehicles(models, control=replay.links is None, adaptive=adaptive)
     original, decisions, corrections = [], [], []
     frames, surfaces, observations, times, stamps, egos = [], [], [], [], [], []
@@ -294,9 +294,13 @@ def generate(replay, timeline, db, models, offsets, detector, *, review_only=Fal
         doc['adaptive'] = dict(frames=frames, corrections=corrections, **audit['hold'])
     audit.update(metrics=metrics, images=observations, config=config,
                  telemetry_pose=review_only or telemetry_association, control=run.control is not None)
+    if 'validation_clip' in db:
+        audit['validation_clip'] = db['validation_clip']
     if telemetry_association:
         doc['telemetry_pose'] = True
         doc['origin'] = audit['origin'] = 'first-exposure'
+        if getattr(replay, 'local_road_axis', False):
+            doc['road_axis'] = audit['road_axis'] = 'acquisition-ego-yaw'
     if run.control is None and not telemetry_association:
         # All forward measurements are complete before the optional,
         # independently labelled offline comparison is constructed.
@@ -333,7 +337,11 @@ def main():
                         help='compare per-vehicle confidence with the standard aligned replay')
     parser.add_argument('--telemetry-association', action='store_true',
                         help='use causal telemetry even for 3D association, skip offline anchor analysis')
+    parser.add_argument('--local-road-axis', action='store_true',
+                        help='seed new vehicles from ego yaw for a drive without the reference lane prior')
     args = parser.parse_args()
+    if args.local_road_axis and not args.telemetry_association:
+        parser.error('--local-road-axis requires --telemetry-association')
     if args.control and args.adaptive:
         parser.error('--control and --adaptive select different trackers')
     if args.telemetry_association and not args.adaptive:
@@ -346,7 +354,8 @@ def main():
     cv2.setNumThreads(2)
     report = json.loads(args.clock.read_text(encoding='utf-8'))
     db, timeline, models = load_replay(VIEW)
-    replay = Replay(None, joint_centers=True, link_views=not args.control)
+    replay = Replay(None, joint_centers=True, link_views=not args.control,
+                    local_road_axis=args.local_road_axis)
     try:
         if replay.frames != db['seq']:
             raise ValueError('viewer and automatic tracks use different timestamps')

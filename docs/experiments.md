@@ -245,7 +245,7 @@ Open the local viewer to play the 20-second drive. The four main checkboxes cont
 | 실험과 비교 | Additional comparisons and calibration controls |
 | 자차 주행 정보 | Speed, steering angle, yaw rate, acceleration and track counts |
 
-The layout change keeps the recorded vehicle estimates, scene, calibration and rendering resolution unchanged.
+The [world motion comparison](#causal-world-motion) holds the scene, calibration and rendering resolution fixed. To review the preceding tracker, use `?review=multi`.
 
 ### Vehicle motion classification
 
@@ -277,6 +277,62 @@ Over all 600 frames the number of adjacent state changes fell from 290 to 82, in
 For 39 tracks near the parking row, median displacement over half a second fell from 0.88 to 0.79 m and the 95th percentile from 2.58 to 2.06 m. There was a tradeoff. Over 200 ms the 95th percentile lateral deviation rose from 5.90 to 6.55 cm and the corresponding 95th percentile bottom-centre projection residual on 1,964 direct observations rose from 14.11 to 16.35 px. Some of these tracks include partially occluded vehicles or merged detections. The 11 passing tracks on the left retained their previous positions. State stability alone does not remove lateral jitter.
 
 Replaying prefixes of 36, 119, 175, 285, 477 and 599 frames produced the same vehicle outputs through each cutoff. Run the export command above and `python -B -m unittest test_hw4_joint_state` to check the motion pass. The scene and detector inputs are prepared separately.
+
+### Causal world motion
+
+Select **정지·이동 보정 전후** or open `joint_fit.html?review=world&sample=all` in the local viewer. The left side shows the previous motion classifier and the right side adds the world motion filter. Both sides use the same associations, visibility, vehicle sizes, camera poses, static scene and road. Select **오른쪽 정지차** (9.33 s), **왼쪽 이동차** (7.37 s) or **밀림이 남은 차** (11.37 s) to follow a single track. The last example shows a regression. Open **20초 전체 지표 보기** for the aggregate results.
+
+The [world motion filter](../src/hw4_world_motion.py) keeps one state per 3D ID and continuous segment across cameras. A stopped vehicle holds its world position between observations. An angular residual beyond the tolerance can move the anchor in bounded steps. Recent parallax and nearby parked vehicles can constrain range. A moving vehicle follows a coordinated turn with damped longitudinal acceleration. New observations correct the estimate according to camera geometry. The tracker never feeds a pose extrapolated to display time back into the filter.
+
+#### Results on the 20-second reference
+
+All 9,785 paired poses share the same motion labels. There were 3,122 stopped, 2,135 moving and 4,528 undecided poses. The previous and current paths use the same 600 display times.
+
+| Measure | Samples | Previous | Current |
+| --- | ---: | ---: | ---: |
+| Stopped displacement over 0.5 s, median | 2,200 | 72.12 cm | 33.35 cm |
+| Stopped displacement over 0.5 s, P95 | 2,200 | 179.46 cm | 141.23 cm |
+| Moving lateral deviation, P95 | 2,006 | 5.00 cm | 3.73 cm |
+| Moving longitudinal deviation, P95 | 2,006 | 18.27 cm | 12.90 cm |
+| Moving lateral deviations above 10 cm | 2,006 | 15 | 3 |
+| All lateral deviations, P95 | 7,968 | 6.39 cm | 5.09 cm |
+| Detection bottom-centre residual, P95 | 6,540 | 14.96 px | 15.60 px |
+
+A stopped window spans 16 consecutive display times. For each seven-sample window (0.2 s), we subtract the midpoint of the two end positions from the middle position and measure the absolute components along the ego vehicle's right and forward axes. Real turns and acceleration contribute. Windows overlap, require one continuous identity and, for state-specific measures, the same motion label throughout. P95 denotes the 95th percentile. These measurements describe smoothness. They do not establish accuracy.
+
+Median displacement improved for 36 of 50 eligible stopped tracks and increased for 14. Lateral P95 improved for all 20 eligible moving tracks in this interval. None of the 170 consecutive stopped steps without fresh evidence moved more than 1 mm. Camera association is unchanged. Of 45 previously reviewed transitions, 41 retained the same identity.
+
+Restricting evaluation to windows with direct observations at every step gave the same trend. Stopped median displacement fell from 56.97 to 27.61 cm across 525 windows. Moving lateral P95 fell from 5.16 to 3.85 cm across 1,641 windows. Using the earliest eligible non-overlapping windows per track also reduced both measures, from 67.74 to 36.34 cm and from 5.33 to 3.76 cm respectively.
+
+The image check measures distance between projected 3D box and detected 2D box bottom centres at 640 × 416. It uses the same direct observations on both sides and excludes small, clipped and invalid projections. The 95th percentile grew by 0.64 px even as the count above 25 px fell from 77 to 62. Box edges can move with occlusion. Independent 3D labels would be needed to measure true position error.
+
+#### Additional intervals
+
+These five disjoint intervals add 87.5 seconds from the same drive. They exercise several road headings, braking, occlusion and high speed. They are development checks on one recording. The reference clip retains its original road direction prior. Each additional interval initializes the prior for new tracks from the current ego heading on **both** sides. Each interval starts with a fresh tracker.
+
+| Clip and first front frame | Duration | Stopped median, cm (windows) | Moving lateral P95, cm (windows) | Image P95, px |
+| --- | ---: | ---: | ---: | ---: |
+| `clip_00` 1116 | 7.5 s | 20.11 → 11.84 (76) | 3.73 → 3.44 (286) | 13.43 → 14.20 |
+| `clip_00` 1404 | 20 s | 0.54 → &lt;0.01 (2,242) | 4.95 → 3.64 (1,682) | 11.94 → 12.20 |
+| `clip_01` 3510 | 20 s | No eligible window | 2.10 → 1.37 (1,789) | 13.59 → 14.19 |
+| `clip_04` 10020 | 20 s | 92.91 → 47.74 (382) | 8.47 → 4.86 (2,176) | 19.69 → 20.72 |
+| `clip_02` 5475 | 20 s | 84.86 → 113.55 (39) | 6.25 → 4.43 (2,160) | 17.53 → 18.54 |
+
+The high-speed interval had only five eligible stopped tracks. Four drifted more. The short straight interval also showed a rise in moving longitudinal P95 from 12.91 to 14.89 cm. Image P95 rose in all five intervals. The braking interval lacked two right-pillar exposures, which were left unobserved.
+
+#### Reproduction and timing
+
+Run the [joint export](#local-replay) above with the calibrated rig, camera clock and local assets. It stores previous poses in `beforeWorld` and refined poses in `frames`. The [audit](../src/audit_hw4_world.py) only reads the outputs. The [interval validator](../src/validate_hw4_world_drive.py) uses the six video files and matching camera and telemetry tables, without requiring a new Gaussian scene. Give it a fresh output folder.
+
+```powershell
+python -B -m unittest test_hw4_world_motion
+python -B audit_hw4_world.py --audit "$work/telemetry.json.gz" --replay "$joint/multi_vehicle_data.js"
+python -B validate_hw4_world_drive.py --folder tesla_hw4/videos/clip_04 --clip clip_04 --pre-roll 9390 9810 --start 10020 --frames 600 --prefix 120 300 593 --out "$work/clip04-world"
+```
+
+To repeat the reference interval with the standalone validator, select `--clip clip_00 --start 372 --pre-roll 32 372 --reference-axis --viewer-order` and use its corresponding video folder. The last flag retains the original camera iteration order. Small differences in a legacy bearing update can otherwise persist after a handoff. Additional intervals used the default order on both sides.
+
+Replaying the reference with 36, 119, 175, 285, 477 and 599 samples reproduced the full run through each cutoff. We also truncated the mask file to 175 timestamps and reran the tracker from camera input. All 3,998 paired poses and assignments matched the viewer through the cutoff. Three shorter replays per additional interval also matched. Only current and earlier aligned observations and ego telemetry enter the vehicle update. Camera clocks are calibrated on an earlier interval. The rear stream in the reference uses a native index offset of +17 at 36 Hz. A live implementation may need to buffer streams. The scene and masks were prepared offline. The video rate of 30 fps is a playback setting.
 
 ### Occupancy and motion
 

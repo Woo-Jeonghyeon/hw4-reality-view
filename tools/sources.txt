@@ -66,6 +66,7 @@
 audit_hw4_aligned.py
 audit_hw4_path.py
 audit_hw4_pixels.py
+audit_hw4_world.py
 bench_hw4_stream.py
 calibrate_hw4_road.py
 chase_car.py
@@ -161,6 +162,7 @@ hw4_tyre_contact.py
 hw4_vehicle_appearance.py
 hw4_vehicle_continuity.py
 hw4_vehicle_motion.py
+hw4_world_motion.py
 hw4_world_photo_seams.py
 measure_drive_markings.py
 pickup_ground.py
@@ -303,5 +305,7 @@ test_hw4_stable_vehicles.py
 test_hw4_vehicle_continuity.py
 test_hw4_vehicle_motion.py
 test_hw4_vehicle_surfaces.py
+test_hw4_world_motion.py
 validate_hw4_next20_markings.py
 validate_hw4_next20_yellow.py
+validate_hw4_world_drive.py

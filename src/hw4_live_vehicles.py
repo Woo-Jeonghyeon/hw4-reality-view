@@ -38,8 +38,18 @@ ROAD_RIGHT = np.array([.24538057, .96942683])
 
 
 class DisplayPose:
-    def __init__(self, xy, seq, *, axial=False):
-        forward = ROAD_FORWARD * (-1 if xy @ ROAD_RIGHT < 1 else 1)
+    def __init__(self, xy, seq, *, axial=False, road_pose=None):
+        if road_pose is None:
+            forward = ROAD_FORWARD * (-1 if xy @ ROAD_RIGHT < 1 else 1)
+        else:
+            # New road, no map. Use the current tangent at acquisition, never
+            # a heading inferred from later frames or the previous drive. The
+            # half-lane prior assumes right-hand traffic and only seeds the
+            # ambiguous front/rear sign. Lamps and track motion can override it.
+            origin, yaw = road_pose
+            right, forward = rotations([yaw])[0].T
+            if (xy - origin) @ right < -1.9:
+                forward = -forward
         self.heading = np.arctan2(*forward)
         self.xy = None
         self.velocity = np.zeros(2)
@@ -223,17 +233,26 @@ def paint_detections(items,image):
 
 class Replay:
     def __init__(self, net, *, stable_pose=True, joint_centers=False, motion=False, dynamics=False,
-                 link_views=False):
+                 link_views=False, local_road_axis=False, recording=None):
+        self.local_road_axis = local_road_axis
         self.net = net
         self.stable_pose = stable_pose
         self.joint_centers = joint_centers
         self.dynamics = dynamics
         self.motion = motion or dynamics
-        timeline = json.loads((VIEW / "playback_30.js").read_text().split("=",1)[1].strip().rstrip(";"))
-        self.frames = timeline["sourceSeq"]
-        self.ego = timeline["poses"]
         self.clock = None
-        self.streams = camera_readers()
+        if recording is None:
+            timeline = json.loads((VIEW / "playback_30.js").read_text().split("=",1)[1].strip().rstrip(";"))
+            self.frames = timeline["sourceSeq"]
+            self.ego = timeline["poses"]
+            self.streams = camera_readers()
+        else:
+            # A validation drive has its own six camera clocks. The caller
+            # supplies a causal pose before stepping each exposure.
+            if self.motion:
+                raise ValueError('external recordings require a separate telemetry pass')
+            self.frames, self.streams = recording
+            self.ego = [None] * len(self.frames)
         self.links = None
         if link_views:
             from hw4_track_links import Links
@@ -426,7 +445,8 @@ class Replay:
             center,heading=tr["xy"],tr["yaw"]
             if self.stable_pose:
                 if "display" not in tr:
-                    tr["display"]=DisplayPose(xy,seq,axial=bool(self.links))
+                    initial_pose = (origin, yaw) if self.local_road_axis else None
+                    tr["display"]=DisplayPose(xy, seq, axial=bool(self.links), road_pose=initial_pose)
                     if self.links:
                         tr["display"].heading=self.links.initial_heading(
                             tr["display"].heading,(xy-origin)@rot,keys,yaw)

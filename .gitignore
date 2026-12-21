@@ -74,6 +74,7 @@
 !/src/audit_hw4_aligned.py
 !/src/audit_hw4_path.py
 !/src/audit_hw4_pixels.py
+!/src/audit_hw4_world.py
 !/src/bench_hw4_stream.py
 !/src/calibrate_hw4_road.py
 !/src/chase_car.py
@@ -169,6 +170,7 @@
 !/src/hw4_vehicle_appearance.py
 !/src/hw4_vehicle_continuity.py
 !/src/hw4_vehicle_motion.py
+!/src/hw4_world_motion.py
 !/src/hw4_world_photo_seams.py
 !/src/measure_drive_markings.py
 !/src/pickup_ground.py
@@ -314,7 +316,9 @@
 !/src/test_hw4_vehicle_continuity.py
 !/src/test_hw4_vehicle_motion.py
 !/src/test_hw4_vehicle_surfaces.py
+!/src/test_hw4_world_motion.py
 !/src/validate_hw4_next20_markings.py
 !/src/validate_hw4_next20_yellow.py
+!/src/validate_hw4_world_drive.py
 !/tools/sources.txt
 !/tools/sync.py

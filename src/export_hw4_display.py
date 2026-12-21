@@ -15,7 +15,7 @@ from hw4_fixed_calibration import RIG_PATH
 
 
 def forward(data, observations, count):
-    clock = EgoClock.recording(data['seq'][:count])
+    clock = EgoClock.recording(data['seq'][:count], clip=data.get('validation_clip', 'clip_00'))
     models = {c:np.array(m) for c,m in json.loads(RIG_PATH.read_bytes())['models'].items()}
     gate = DisplayContinuity(models, data['hz'])
     frames, audit, times = [], [], []

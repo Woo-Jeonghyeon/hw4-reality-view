@@ -14,8 +14,9 @@ def rotations(yaw):
 
 
 class Reader:
-    def __init__(self,cam,mapping):
-        self.cap=cv2.VideoCapture(str(ROOT/'videos/clip_00'/f'{cam}.mp4'))
+    def __init__(self,cam,mapping,*,folder=None):
+        directory = ROOT/'videos/clip_00' if folder is None else folder
+        self.cap=cv2.VideoCapture(str(directory/f'{cam}.mp4'))
         self.mapping=mapping;self.next=0
 
     def read(self,seq):
