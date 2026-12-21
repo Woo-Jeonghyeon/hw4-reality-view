@@ -11,12 +11,14 @@ import numpy as np
 from hw4_ego_dynamics import EgoClock
 from hw4_fixed_calibration import RIG_PATH
 from hw4_joint_matching import JointTracker
+from hw4_joint_state import MotionBank
 
 
 def replay(db, before, cache, stop):
     models = {c:np.asarray(v) for c,v in json.loads(RIG_PATH.read_bytes())['models'].items()}
     clock = EgoClock.recording(db['seq'][:stop])
     tracker = JointTracker(models, db['hz'])
+    motion = MotionBank(models)
     frames, links, assigned, times = [], [], [], []
     archive = {}
     with gzip.open(cache, 'rt', encoding='ascii') as stream:
@@ -33,6 +35,10 @@ def replay(db, before, cache, stop):
             bodies = {'%d/%d'%tuple(r[:2]):db['bodies']['%d/%d'%tuple(r[:2])] for r in rows}
             start = perf_counter()
             result, source, views = tracker.step(ego, delay, rows, db['images'][k], masks, bodies, db['hold']['decisions'][k])
+            boxes = {(camera, det['id']): det for camera, objects in db['images'][k].items()
+                     for det in objects}
+            sizes = [np.asarray(tracker.states[tuple(row[:2])].body['size']) for row in result]
+            result = motion.step(stamp/db['hz'], ego, delay, result, views, boxes, sizes)
             times.append((perf_counter()-start)*1000.)
             for row in result:
                 key = '%d/%d' % tuple(row[:2])

@@ -202,7 +202,7 @@ Select `6카메라 매칭 전후` in the local viewer and press `20초 전체 �
 
 The matcher predicts one world pose per vehicle from previously accepted positions, velocity and ego motion. It projects the fixed body into each lens and compares it with instance masks, box edges and camera-local track IDs. Each lens can assign at most one detection to each vehicle. A second assignment links provisional 3D tracks to existing identities. Repeated evidence of two distinct cars in one camera vetoes a merge. A brief loss of depth can be bridged by a 2D track or by motion, subject to support, elapsed time and footprint conflicts. The viewer marks predictions separately.
 
-#### What changed in this recording
+#### Six-camera association results before motion classification
 
 We selected 45 transitions for 26 vehicles from the original views before scoring the new tracks. At each end, a vehicle needed at least two direct associations and a majority of the available votes within five replay ticks of the reference image. The same 3D ID and segment had to remain present between the two ends. These are visual checks on a development clip. They do not provide independent 3D ground truth.
 
@@ -233,6 +233,37 @@ Run after the previous display export with the same private cache, rig and vehic
 python -B export_hw4_joint.py --audit "$work/telemetry.json.gz" --cache "$work/drive.gz" --source "$joint/causal_vehicle_data.js" --before "$joint/gap_vehicle_data.js" --output "$joint/multi_vehicle_data.js" --prefix 36 119 175 285 477 599
 python -B -m unittest test_hw4_joint
 ```
+
+### Vehicle motion classification
+
+In the local viewer, select a vehicle in the joint matching view. Its camera history and last measurement appear alongside its motion state. At 5.07 seconds, ID 67 has just reappeared in the left pillar camera. The tracker bridged eight display frames between the two direct 3D measurements. The camera-local IDs can differ even when the 3D identity stays the same.
+
+`export_hw4_joint.py` runs a motion estimator after association. Each 3D track keeps up to 0.84 seconds of recent silhouettes, expressed in a common frame using ego motion. Tangent rays and apparent size let us compare a parked rectangle with one translating along its estimated heading. Cars approaching nearly head-on also change angular height. The estimator checks that change against range and velocity. Partial boxes near an image edge provide weak evidence and are skipped for this decision. A track can remain undecided. New measurements can release a stationary track, and the association model still sees the original proposals.
+
+The motion state describes movement relative to the road. A car waiting at a light can be stationary. A stopped track publishes zero world velocity, though fresh camera evidence can refine its estimated position. A stationary track without a usable silhouette or a fresh 3D fix holds its position between consecutive frames. The display marks extrapolated poses separately from observed ones.
+
+#### Comparing the same identities
+
+The previous [six-camera release](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-89065f4) provides the baseline below. The new pass preserves associations, body sizes, visibility flags and all 41 successful handoffs out of 45. The viewer's two-pane matching comparison uses the earlier display filter on the left, so its baseline predates this table.
+
+We inspected source images at 35 handoffs. A strict comparison required the same ID to receive at least two direct votes and a majority at both ends. The table counts distinct vehicle and time pairs around these handoffs, including gaps between the two views. Repeated frames from one car are correlated.
+
+| Visual sample | Decision | Previous | Current |
+| --- | --- | ---: | ---: |
+| 9 stationary vehicles | Stationary | 49 | 79 |
+| Same 111 observations | Moving | 21 | 0 |
+| | Undecided | 41 | 32 |
+| 8 oncoming vehicles | Moving | 393 | 440 |
+| Same 440 observations | Stationary | 0 | 0 |
+| | Undecided | 47 | 0 |
+
+Three additional parked-vehicle handoffs lacked a reliable connection. Among 170 vehicle and time pairs in the broader stationary sample, 18 lacked an association and 10 had conflicting IDs. These checks use a short development recording with visual labels. They do not establish general accuracy or measure vehicle speed directly.
+
+Over all 600 frames the number of adjacent state changes fell from 290 to 82, including changes involving an undecided state. Direct flips between moving and stopped fell from 66 to zero. Undecided observations increased from 3,959 to 4,528 out of 9,785. The clip has no independently verified starts or stops. Synthetic tests cover departure, stopping, movement along the optical axis and camera gaps.
+
+For 39 tracks near the parking row, median displacement over half a second fell from 0.88 to 0.79 m and the 95th percentile from 2.58 to 2.06 m. There was a tradeoff. Over 200 ms the 95th percentile lateral deviation rose from 5.90 to 6.55 cm and the corresponding 95th percentile bottom-centre projection residual on 1,964 direct observations rose from 14.11 to 16.35 px. Some of these tracks include partially occluded vehicles or merged detections. The 11 passing tracks on the left retained their previous positions. State stability alone does not remove lateral jitter.
+
+Replaying prefixes of 36, 119, 175, 285, 477 and 599 frames produced the same vehicle outputs through each cutoff. Run the export command above and `python -B -m unittest test_hw4_joint_state` to check the motion pass. The scene and detector inputs are prepared separately.
 
 ### Occupancy and motion
 

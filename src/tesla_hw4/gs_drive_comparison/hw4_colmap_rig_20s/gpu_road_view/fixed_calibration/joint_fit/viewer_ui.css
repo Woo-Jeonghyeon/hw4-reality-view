@@ -247,6 +247,9 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #pathReading span,.viewer #pathReading small{color:var(--muted);margin-right:8px}
 .viewer #pathReading b{color:#ffd48d}
 .viewer #pathReading b+b{color:var(--accent)}
+.viewer #pathReading b.currentTrack{color:var(--accent)}
+.viewer #pathReading #multiSources{color:#dcebea}
+.viewer #multiShift[hidden]{display:none}
 .viewer #pathReading small{font-size:12px}
 
 .viewer :is(#pathZoom,#pathSlow)[hidden]{display:none}

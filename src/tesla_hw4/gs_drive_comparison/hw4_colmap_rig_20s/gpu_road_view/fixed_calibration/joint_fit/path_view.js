@@ -8,6 +8,7 @@ const multiMatch=(()=>{
   let highlight;
   const sensor={front:'전방',left_pillar:'왼쪽 필러',right_pillar:'오른쪽 필러',
     left_repeater:'왼쪽 리피터',right_repeater:'오른쪽 리피터',back:'후방'};
+  const stateText={moving:'이동',stopped:'정지',unknown:'판단 보류'};
 
   // Match hw4_vehicle_appearance.surface_projection. Move the eye and
   // the camera-to-body axes into the updated box frame at exposure time.
@@ -82,7 +83,7 @@ const multiMatch=(()=>{
   }
 
   function buildLinks(result,baseline,links,assigned){
-    const previous=new Map(),best=new Map();
+    const previous=new Map(),best=new Map(),history=new Map();
     maps.length=cases.length=0;
     for(const [k,group] of result.entries()){
       const prior=new Map(baseline[k].map(o=>[objectKey(o),o]));
@@ -92,8 +93,21 @@ const multiMatch=(()=>{
       for(const coast of [false,true])for(const [j,car] of group.entries()){
         if(car.predicted!==coast)continue;
         const link=links[k][j],id=objectKey(car),last=previous.get(id);
-        if(!coast&&assigned?.[k]?.[j])sources.set(car.id,
-          [...new Set(assigned[k][j].map(a=>sensor[a[0]]).filter(Boolean))].join(' · '));
+        // A rejected detection can still have an assigned camera. Count only
+        // accepted observations. History is per ID/segment and never looks ahead.
+        const priorSource=history.get(id);
+        const names=!coast&&assigned?.[k]?.[j]?
+          [...new Set(assigned[k][j].map(a=>sensor[a[0]]).filter(Boolean))].sort().join(' + '):'';
+        let sample;
+        if(coast){
+          if(priorSource?.last===car.last)sample={...priorSource,held:priorSource.held+1};
+        }else if(names){
+          const change=priorSource&&priorSource.names!==names;
+          sample={names,last:car.last,tick:k,held:0,transition:change?
+            {from:priorSource.names,end:priorSource.tick,start:k,gap:priorSource.held}:priorSource?.transition};
+        }
+        if(sample){history.set(id,sample);sources.set(car.id,sample);}
+        else history.delete(id);
         const oldKey=link?key(link):(coast?last?.key:null);
         const old=prior.get(oldKey);
         if(!old||after.has(oldKey))continue;
@@ -120,6 +134,17 @@ const multiMatch=(()=>{
   }
   const original=(k,id)=>maps[k]?.before.get(id);
   const mapped=(k,car)=>maps[k]?.after.get(objectKey(car));
+  function evidence(k,car,history=false){
+    if(!car)return '';
+    const source=maps[k]?.sources.get(car.id);
+    if(!source)return car.predicted?'예측':'관측';
+    const time=i=>(i/30).toFixed(2)+'초';
+    if(car.predicted)return '예측 · 마지막 관측 '+source.names+' '+time(source.tick);
+    const t=source.transition;
+    if(history&&t)return t.from+' '+time(t.end)+' → '+
+      (t.gap?'예측 '+t.gap+'프레임 → ':'')+source.names+' '+time(t.start)+'부터';
+    return source.names+' 관측';
+  }
   const caption=e=>(e.k/30).toFixed(2)+'초 · '+(e.change?
     '이전 #'+e.from+' → #'+e.to:'이전 #'+e.to)+' / 현재 #'+e.id;
 
@@ -174,17 +199,21 @@ const multiMatch=(()=>{
   }
 
   function describe(k,id,current){
-    const old=original(k,id);
+    const paired=by('motionCompare').checked,old=paired?original(k,id):null;
     const status=o=>!o?'연결 없음':'#'+o.id+' '+(o.predicted?
-      (by('motionPredict').checked?'예측':'예측 숨김'):'관측');
+      (by('motionPredict').checked?'예측':'예측 숨김'):'관측')+' · '+stateText[o.status];
     const menu=by('multi_cases');
     menu.value=String(cases.findIndex(e=>e.k===k&&e.id===id));
     if(menu.selectedIndex<0)menu.value='';
     by('pathID').textContent=(k/30).toFixed(2)+'초';
-    by('multiLink').innerHTML='<b>이전 '+status(old)+'</b> · <b>현재 '+status(current)+'</b>';
+    const selected=current?status(current):id===undefined?'선택 없음':'#'+id+' 표시 없음';
+    by('multiLink').innerHTML=(paired?'<b>이전 '+status(old)+'</b> · ':'')+
+      '<b class="currentTrack">현재 '+selected+'</b>';
     const shift=by('multiShift');
-    const sources=maps[k]?.sources.get(id);
-    by('multiSources').textContent=sources?'관측 · '+sources:'';
+    const description=evidence(k,current,true);
+    by('multiSources').textContent=current?.predicted?description.replace(/^예측 · /,''):description;
+    shift.hidden=!paired;
+    if(!paired){shift.textContent='';return;}
     if(!old||!current||(!by('motionPredict').checked&&old.predicted)){
       shift.textContent='같은 시점의 두 위치가 필요해요.';
       return;
@@ -192,7 +221,7 @@ const multiMatch=(()=>{
     const p=hasSourceCamera()?'capturePose':'pose',a=old[p],b=current[p];
     shift.textContent='차체 중심 차이 '+Math.hypot(a[0]-b[0],a[1]-b[1]).toFixed(2)+' m';
   }
-  return {prepare,original,mapped,bind,describe};
+  return {prepare,original,mapped,bind,describe,evidence,stateText};
 })();
 
 /* Paired causal replays. Only the local review controls know these bookmarks. */
@@ -348,13 +377,14 @@ const pathReview=(()=>{
   // Do this only on a tap. Rendering and dragging do no per-vehicle hit work.
   let lastPair=null;
   function pickCar(event){
-    if(!lastPair||locked()||toolbar.hidden||!by('motionCompare').checked||view.width!==2*W)return;
+    const single=isMulti&&!by('motionCompare').checked&&view.width===W;
+    if(!lastPair||locked()||toolbar.hidden||!single&&(!by('motionCompare').checked||view.width!==2*W))return;
     const {c,index,k}=lastPair, rect=view.getBoundingClientRect();
     const x=(event.clientX-rect.left)*view.width/rect.width;
     const y=(event.clientY-rect.top)*H/rect.height;
-    if(x<0||y<0||x>=2*W||y>=H)return;
-    const side=Number(x>=W);
-    const ray=c.f.map((f,i)=>f+((x-side*W-W/2)*c.r[i]+(H/2-y)*c.u[i])/F);
+    if(x<0||y<0||x>=view.width||y>=H)return;
+    const side=Number(single||x>=W);
+    const ray=c.f.map((f,i)=>f+((x%W-W/2)*c.r[i]+(H/2-y)*c.u[i])/F);
     const sceneYaw=poseAt(index)[2], source=hasSourceCamera();
     let best=Infinity, hit=null;
     for(const car of frames[side][k]){
@@ -386,7 +416,7 @@ const pathReview=(()=>{
     stop();
     stableVehicleUI.focus(hit.id);
     by('stableLabels').checked=true;
-    by('pathMagnify').checked=true;
+    by('pathMagnify').checked=!single;
     at(playbackTime(k));
   }
   function bindPicking(){
@@ -536,7 +566,7 @@ const pathReview=(()=>{
     if(layers.multi){
       by('path_multi').setAttribute('aria-pressed',String(matching));
       by('multiTools').hidden=!matching;
-      by('multiReading').hidden=!matching;
+      by('multiReading').hidden=!isMulti||toolbar.hidden;
       if(!matching)by('multi_cases').value='';
     }
     if(layers.gap){
@@ -546,21 +576,22 @@ const pathReview=(()=>{
       if(!reviewing)by('gap_cases').value='';
       by('gapReading').hidden=!reviewing;
       for(const child of details.children){
-        if(!['gapReading','multiReading','pathID'].includes(child.id))child.hidden=reviewing||matching;
+        if(!['gapReading','multiReading','pathID'].includes(child.id))child.hidden=reviewing||isMulti;
       }
-      details.title=matching?'같은 촬영 시각의 관측 링크를 기준으로 비교합니다. 두 위치의 차이는 실제 오차를 뜻하지 않습니다.':
+      details.title=isMulti?'현재까지 채택한 카메라 관측을 표시합니다. 차체 중심 차이는 두 추정치 사이의 거리입니다.':
         reviewing?'선택한 ID의 표시 횟수입니다. 나무나 건물에 가려질 수 있습니다.':details.dataset.motionTitle;
     }
     by('pathClose').hidden=toolbar.hidden||!paired;
     by('pathClose').textContent=matching?'매칭 후만 보기':'보정 후만 보기';
-    details.setAttribute('aria-label',matching?'선택한 차량의 연결과 추정 위치 비교':reviewing?
+    details.setAttribute('aria-label',isMulti?'선택한 차량의 운동 상태와 관측 카메라':reviewing?
       '선택한 차량의 표시 횟수 비교':'선택 차량의 최근 0.2초 비교');
-    details.hidden=toolbar.hidden||!paired||!by('stableLabels').checked;
-    if(!by('stableLabels').checked)by('pathMagnify').checked=false;
+    details.hidden=toolbar.hidden||(!paired&&!isMulti)||!by('stableLabels').checked;
+    if(!by('stableLabels').checked||isMulti&&!paired)by('pathMagnify').checked=false;
     by('pathSlow').hidden=toolbar.hidden||!paired;
-    by('pathPickHint').hidden=toolbar.hidden||!paired;
-    if(toolbar.hidden||!paired)lastPair=null;
-    zoom.hidden=details.hidden||!by('pathMagnify').checked;
+    by('pathPickHint').hidden=toolbar.hidden||(!paired&&!isMulti);
+    by('pathPickHint').textContent=paired?'화면 속 차량을 클릭해 확대':'차량을 클릭해 상태와 관측 카메라 확인';
+    if(toolbar.hidden||(!paired&&!isMulti))lastPair=null;
+    zoom.hidden=!paired||details.hidden||!by('pathMagnify').checked;
     if((toolbar.hidden||!paired)&&by('pathSlow').getAttribute('aria-pressed')==='true')stop();
   }
   function position(o,t){
@@ -660,7 +691,7 @@ const pathReview=(()=>{
     ctx.fillText('0.6초 궤적 · 한 칸 2m',x-76,23);
   }
   function finish(c,index,k){
-    lastPair=toolbar&&!toolbar.hidden&&by('motionCompare').checked&&view.width===2*W?{c,index,k}:null;
+    lastPair=toolbar&&!toolbar.hidden&&(by('motionCompare').checked?view.width===2*W:isMulti&&view.width===W)?{c,index,k}:null;
     if(lastPair&&isGap){
       const menu=by('gap_cases');
       if(menu.value!==''&&gapCases[Number(menu.value)][2]!==k)menu.value='';
@@ -751,7 +782,8 @@ const pathReview=(()=>{
       const number=isMulti&&!car?'':'   #'+(car?.id??focusId);
       const part=isMulti&&car&&visible&&!inFrame(loc[present.indexOf(car)])?
         (inFrame(framing[present.indexOf(car)])?' · 일부':' · 화면 밖'):'';
-      const label=name+number+'   '+(!car?'표시 없음':car.predicted?'예측':'관측')+part+(visible?'   ×'+scale.toFixed(1):'');
+      const motion=isMulti&&car?' · '+multiMatch.stateText[car.status]:'';
+      const label=name+number+'   '+(!car?'표시 없음':car.predicted?'예측':'관측')+motion+part+(visible?'   ×'+scale.toFixed(1):'');
       ctx.font='bold 16px "Malgun Gothic",sans-serif';
       ctx.fillStyle='#081419eb';ctx.fillRect(off,0,ctx.measureText(label).width+24,31);
       ctx.fillStyle=color;ctx.fillText(label,off+10,22);

@@ -135,7 +135,8 @@ const stableVehicleUI=(()=>{
     if(focus){
       const dim=focus.body.size.map(v=>v.toFixed(2)).join(' × ');
       const speed=focus.offlineAnchor?'정지 가설':focus.status==='unknown'?'속도 판단 중':(focus.speed*3.6).toFixed(1)+' km/h';
-      readout.textContent='#'+focus.id+'  ·  '+words[focus.status]+'  ·  '+events[focus.event]+'  ·  '+speed+'  ·  '+dim+' m';
+      const source=by('motionMode').value==='multi'?multiMatch.evidence(k,focus):events[focus.event];
+      readout.textContent='#'+focus.id+'  ·  '+words[focus.status]+'  ·  '+source+'  ·  '+speed+'  ·  '+dim+' m';
       const style=by('simpleBodies').checked?'단순 차체':focus.body.photo?(focus.predicted?'직전 사진':'관측 사진'):'사진 없음 · 기본 재질';
       readout.textContent+='  ·  '+style;
       readout.title='도로 기준 속도 추정치와 고정한 차체의 폭, 길이, 높이';
@@ -189,7 +190,9 @@ const stableVehicleUI=(()=>{
           }
         }
       }
-      const txt='#'+o.id+' '+(o.predicted?'예측':o.offlineAnchor?'정지 가설':words[o.status]);
+      const picked=preferred&&o===focus&&by('motionMode').value==='multi';
+      const detail=picked&&!by('motionCompare').checked&&!o.predicted?multiMatch.evidence(k,o):(o.predicted?'예측':'관측');
+      const txt='#'+o.id+' '+(picked?words[o.status]+' · '+detail:o.predicted?'예측':o.offlineAnchor?'정지 가설':words[o.status]);
       const width=Math.ceil(overlay.measureText(txt).width)+14;
       const left=Math.round(Math.max(1,Math.min(W-width-1,x-width/2))),top=Math.max(1,Math.round(y-24));
       if(used.some(([a,b,w])=>Math.abs(top-b)<21&&left<a+w+3&&a<left+width+3))continue;
