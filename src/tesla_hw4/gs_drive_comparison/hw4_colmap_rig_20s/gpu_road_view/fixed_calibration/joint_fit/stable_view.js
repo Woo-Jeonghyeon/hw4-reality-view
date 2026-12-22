@@ -5,6 +5,11 @@ const stableVehicleUI=(()=>{
   const colors={moving:'#86e6d0',stopped:'#92befa',unknown:'#ccd5dc'};
   const events={predict:'예측',handoff:'카메라 전환',return:'재관측',observe:'관측'};
   let bar,labels,readout,select,current,preferred=null;
+  // Replay bookmarks only. They never enter the tracker.
+  const examples=[
+    [37,16,'픽업'],[174,67,'왼쪽 차량'],[195,76,'필러 전환'],
+    [250,117,'가림 예측'],[424,393,'전방 차량'],[492,393,'후방 연결']
+  ];
   function bind(){
     bar=document.createElement('section');
     bar.id='stableReview';
@@ -25,10 +30,34 @@ const stableVehicleUI=(()=>{
         <output id="stableInfo"></output>
       </div><div id="stableCounts"></div>`;
     by('egoReview').append(bar);
+    const bookmarks=document.createElement('div');
+    bookmarks.id='identityExamples';
+    bookmarks.className='stableExamples';
+    bookmarks.hidden=true;
+    bookmarks.innerHTML='<strong>차량 연결 확인</strong>';
+    by('stableExamplesOld').after(bookmarks);
+    for(const [tick,id,name] of examples){
+      const b=document.createElement('button');
+      b.type='button';
+      b.textContent=(tick/30).toFixed(2)+'초 · '+name;
+      b.onclick=()=>{
+        if(locked())return;
+        stop();
+        alignedReview.clear();
+        preferred=String(id);
+        labels.checked=true;
+        by('motionPredict').checked=true;
+        by('fixedDiff').checked=false;
+        by('motionCompare').checked=true;
+        by('motionCompare').dispatchEvent(new Event('change',{bubbles:true}));
+        at(playbackTime(tick));
+      };
+      bookmarks.append(b);
+    }
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
     select.onchange=()=>{
       preferred=select.value||null;
-      if(preferred&&['crossing','imm','world','multi','gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(preferred&&['identity','crossing','imm','world','multi','gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
       if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
       alignedReview.clear();update();
     };
@@ -111,6 +140,10 @@ const stableVehicleUI=(()=>{
     by('egoExamples').hidden=active;
     by('stableSingle').hidden=!compare;
     alignedReview.sync(by('motionMode').value);
+    const identity=by('motionMode').value==='identity';
+    by('identityExamples').hidden=!identity;
+    if(identity)by('stableExamplesOld').hidden=true;
+
     if(!active){current=null;preferred=null;}
   }
   function describe(objects,k){
@@ -146,7 +179,7 @@ const stableVehicleUI=(()=>{
     return focus;
   }
   function draw(c,k,index,offset,objects){
-    const target=['world','imm','crossing'].includes(by('motionMode').value)?preferred:preferred&&!offset&&by('motionMode').value==='multi'?
+    const target=['identity','world','imm','crossing'].includes(by('motionMode').value)?preferred:preferred&&!offset&&by('motionMode').value==='multi'?
       String(multiMatch.original(k,Number(preferred))?.id??''):alignedReview.sourceId(preferred,offset);
     const focus=!offset&&by('motionCompare').checked?
       (target?objects.find(o=>String(o.id)===target):null):describe(objects,k);

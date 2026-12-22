@@ -89,6 +89,7 @@
 !/src/export_hw4_aligned.py
 !/src/export_hw4_continuity.py
 !/src/export_hw4_display.py
+!/src/export_hw4_identity.py
 !/src/export_hw4_joint.py
 !/src/export_hw4_motion.py
 !/src/export_hw4_observed_sky.py
@@ -131,6 +132,7 @@
 !/src/hw4_ground_spacing_metrics.py
 !/src/hw4_hold.py
 !/src/hw4_hybrid_observations.py
+!/src/hw4_identity.py
 !/src/hw4_joint_footprints.py
 !/src/hw4_joint_matching.py
 !/src/hw4_joint_state.py
@@ -138,6 +140,7 @@
 !/src/hw4_left_history_patch.py
 !/src/hw4_live_vehicles.py
 !/src/hw4_marking_preservation.py
+!/src/hw4_motion_guard.py
 !/src/hw4_motion_review.py
 !/src/hw4_near_vehicles.py
 !/src/hw4_occ_bearings.py
@@ -165,6 +168,7 @@
 !/src/hw4_road_server.cjs
 !/src/hw4_selective_density.py
 !/src/hw4_sfm_trajectory.py
+!/src/hw4_shared_views.py
 !/src/hw4_sky_scene.py
 !/src/hw4_stable_vehicles.py
 !/src/hw4_stationary_fit.py
@@ -317,6 +321,7 @@
 !/src/test_hw4_display.py
 !/src/test_hw4_ego_dynamics.py
 !/src/test_hw4_hold.py
+!/src/test_hw4_identity.py
 !/src/test_hw4_joint.py
 !/src/test_hw4_joint_state.py
 !/src/test_hw4_motion_replay.py

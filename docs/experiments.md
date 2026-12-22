@@ -245,7 +245,7 @@ Open the local viewer to play the 20-second drive. The four main checkboxes cont
 | 실험과 비교 | Additional comparisons and calibration controls |
 | 자차 주행 정보 | Speed, steering angle, yaw rate, acceleration and track counts |
 
-The [latest tracking comparison](#heading-and-position-continuity) holds the scene, calibration and rendering resolution fixed. Open `?review=crossing&sample=all` to compare the two latest versions. Earlier comparisons are available at `?review=imm`, `?review=world` and `?review=multi`.
+The [latest tracking comparison](#vehicle-identity-through-occlusion) holds the scene, calibration and rendering resolution fixed. Open `?motion=identity&motionPair=on` to compare the two latest versions. Earlier comparisons are available at `?review=crossing&sample=all`, `?review=imm`, `?review=world` and `?review=multi`.
 
 ### Vehicle motion classification
 
@@ -277,6 +277,50 @@ Over all 600 frames the number of adjacent state changes fell from 290 to 82, in
 For 39 tracks near the parking row, median displacement over half a second fell from 0.88 to 0.79 m and the 95th percentile from 2.58 to 2.06 m. There was a tradeoff. Over 200 ms the 95th percentile lateral deviation rose from 5.90 to 6.55 cm and the corresponding 95th percentile bottom-centre projection residual on 1,964 direct observations rose from 14.11 to 16.35 px. Some of these tracks include partially occluded vehicles or merged detections. The 11 passing tracks on the left retained their previous positions. State stability alone does not remove lateral jitter.
 
 Replaying prefixes of 36, 119, 175, 285, 477 and 599 frames produced the same vehicle outputs through each cutoff. Run the export command above and `python -B -m unittest test_hw4_joint_state` to check the motion pass. The scene and detector inputs are prepared separately.
+
+### Vehicle identity through occlusion
+
+In the local viewer, select **차량 ID·이동 전후** or open `joint_fit.html?motion=identity&motionPair=on`. The left side shows the [previous heading and position pass](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-7bbd736). The right side uses the same road, scenery, camera poses and 640 × 360 view with the two updates below. The switch preserves playback time.
+
+1. [Verify identity](../src/hw4_identity.py). Compare masked colour and contrast on the upper, middle and lower body with the projected motion of the silhouette. A detection ID can pass to the occluding car. With the host stopped, preserve an established stationary position while a second vehicle crosses its image. Accept a replacement observation only when the geometry and appearance agree. [Check simultaneous rear and side views](../src/hw4_shared_views.py) for duplicate vehicles. Keep ambiguous pairs separate. A forecast retains the last measurement timestamp and fixed body dimensions.
+2. [Update motion](../src/hw4_motion_guard.py). When the host is almost stopped, use several clear side profiles and signed bearing changes to recognize cross traffic. Combine the ground contact, angular width and apparent height when they agree. Limit heading changes and lateral corrections, test the vehicle footprints, and check the projected silhouette against each usable observation. A camera change alone cannot reset speed.
+
+On the second additional interval, a white sedan interrupted the view of a stationary blue SUV. With the new tracker the SUV keeps ID 6. The sedan keeps ID 107 between the front and right pillar views. At 16.40 s both positions are predictions. The first new pillar observation of the sedan arrives at 16.43 s. The estimated forward coordinate of the sedan at 16.40 s changed from 18.4 to 30.7 m. We have no surveyed distance for that point. In the eighth additional interval, a gray SUV previously appeared twice for 190 frames across the left side and rear views. The replay now shows one vehicle throughout that overlap.
+
+#### How we measured the change
+
+All nine intervals come from the same drive. The main replay is the only clip in the release. Vehicle tracking consumes current and earlier synchronized measurements. We replayed the first 85% of each interval separately. All 4,500 steps matched the corresponding full-run outputs. The recorded masks, host telemetry, offline scene fitting and display playback are separate parts of the experiment. These checks establish neither live throughput nor performance on a different drive.
+
+We measure lateral deviation in the host's rightward direction after transforming three displayed positions to world coordinates. The middle sample is compared with the midpoint of the endpoints over 0.2 s. Windows overlap and include real turns. A gap is a disappearance followed by a return of the same ID and segment. Rejoining a previously split ID can create a counted gap. A pair of overlapping footprints can be a depth error or two tracks for one car. Ground-truth identities are unavailable.
+
+| Metric | Previous | After identity pass | After motion pass |
+| --- | ---: | ---: | ---: |
+| Windows above 10 cm lateral deviation | 146 | 139 | 79 |
+| Gaps in an ID and segment | 87 | 84 | 84 |
+| Pairs with overlapping footprints, summed over frames | 346 | 165 | 164 |
+| Capture residuals over 1 m or yaw steps over 10° | 0 | 0 | 0 |
+
+The previous and final passes had 35,536 and 35,457 eligible windows. Overlapping footprints dropped mainly because one vehicle was drawn twice for much of interval 8. The change did not introduce any new conflicting pairs. There were still 99 overlapping pairs summed over interval 5.
+
+| Interval | Frames | Over 10 cm | Lateral P95 (cm) | Gaps | Mean image centre error (px) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main | 600 | 29 → 9 | 4.14 → 3.46 | 38 → 34 | 6.712 → 6.715 |
+| 1 · Straight | 225 | 1 → 0 | 3.75 → 3.23 | 1 → 1 | 9.304 → 9.114 |
+| 2 · Stop | 600 | 47 → 39 | 2.88 → 2.63 | 5 → 6 | 6.904 → 6.813 |
+| 3 · Curve | 600 | 8 → 1 | 2.56 → 2.60 | 5 → 5 | 6.084 → 5.789 |
+| 4 · Oncoming traffic | 600 | 18 → 6 | 4.66 → 4.10 | 24 → 24 | 9.378 → 9.384 |
+| 5 · Highway | 600 | 0 → 0 | 3.71 → 3.65 | 7 → 7 | 7.076 → 6.688 |
+| 6 · Highway continuation | 300 | 12 → 6 | 4.31 → 3.81 | 1 → 1 | 8.337 → 8.371 |
+| 7 · Longer replay | 1170 | 0 → 0 | 2.72 → 2.69 | 1 → 1 | 7.483 → 7.476 |
+| 8 · Additional check | 600 | 31 → 18 | 3.92 → 4.06 | 5 → 5 | 8.625 → 8.612 |
+
+**Limits.** Lateral P95 fell from 3.73 to 3.44 cm overall and increased in interval 8. Gaps of at most three frames fell from 75 to 70, but the total number of missing vehicle samples inside gaps increased from 172 to 180. Some reinstated IDs would previously have been counted as separate cars. Occlusions, clipped silhouettes and distant vehicles still cause missed tracks and wrong orientations. The maximum single-step capture residual rose from 0.84 to 0.94 m and the largest heading change rose from 4.87° to 7.80°.
+
+**Camera handoffs.** We counted 86 transitions in each replay where successive direct observations of a track used disjoint camera sets within 0.46 s. At the handoff we compared the new position with the previous measured position advanced at its estimated world velocity. The 95th percentile fell from 0.297 to 0.227 m. This measures continuity conditional on the ID being maintained. It does not estimate ID recall.
+
+**Image check.** Compare projected 3D box centres to the same camera-local mask boxes in both versions, excluding clipped, narrow (under 16 pixels) or invalid projections. On 30,675 shared samples the mean error went from 7.581 to 7.502 pixels on the 640 × 416 camera grid. The chase view is 640 × 360. The 0.4 s constant-velocity forecast error went from 11.664 to 11.530 pixels across 24,687 shared camera-local samples at the target frames. Later boxes were used for scoring only. The subset and scoring rule differ from the historical forecast benchmark below.
+
+**Replay.** Run `python -B -m unittest test_hw4_identity` from `src` for synthetic checks. With the private replay inputs, run [the exporter](../src/export_hw4_identity.py) with `--before` for the heading replay, `--audit` for its compressed synchronized observations, `--cache` for the corresponding mask stream and `--output` for a separate JS file. It checks timestamps, rig, assignments, body dimensions and observation history. Keep the original and verify the new `identity` block before installing the generated file as `multi_vehicle_data.js` in the local viewer.
 
 ### Heading and position continuity
 

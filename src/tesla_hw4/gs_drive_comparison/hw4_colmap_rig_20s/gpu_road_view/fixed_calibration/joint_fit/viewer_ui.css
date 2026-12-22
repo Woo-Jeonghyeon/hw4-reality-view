@@ -190,7 +190,7 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #stablePick{font-size:13px;max-width:200px}
 .viewer #stableInfo{font-variant-numeric:tabular-nums;color:#e3ecef;font-size:13px}
 .viewer #stableCounts{font-size:12px;color:#b3c4ca}
-.viewer :is(#alignedChecks,#stableExamplesOld,#alignedTrace,#alignedNote)[hidden]{display:none}
+.viewer :is(#alignedChecks,#identityExamples,#stableExamplesOld,#alignedTrace,#alignedNote)[hidden]{display:none}
 .viewer #alignedChecks button[aria-pressed=true]{color:#041d18;background:#80ddc9;border-color:#80ddc9}
 .viewer #alignedChecks button:focus-visible,.viewer #alignedScrub:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .viewer #alignedNote{color:#95abb9;font-size:12px}
@@ -250,8 +250,8 @@ body[data-rendered] .viewer .v-loading{display:none}
 .viewer #pathSlow[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .viewer #pathReading #pathExceptions{display:inline-flex;gap:6px;margin:0 0 0 auto;align-items:center;font-size:12px}
 .viewer #pathExceptions button{font-size:12px;padding:5px 8px}
-.viewer :is(#path_gaps,#path_multi,#path_world,#path_imm){border-color:#40756f;color:var(--accent);font-weight:600}
-.viewer :is(#path_gaps,#path_multi,#path_world,#path_imm)[aria-pressed=true]{background:#244742;color:#dcfff7}
+.viewer :is(#path_gaps,#path_multi,#path_world,#path_imm,#path_identity){border-color:#40756f;color:var(--accent);font-weight:600}
+.viewer :is(#path_gaps,#path_multi,#path_world,#path_imm,#path_identity)[aria-pressed=true]{background:#244742;color:#dcfff7}
 .viewer :is(#pathMotion,#gapTools,#gapReading,#multiTools,#multiReading,#worldTools,#worldReading){display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;max-width:100%}
 .viewer #gapReading output{margin-right:12px}
 .viewer :is(#gap_cases,#multi_cases){font-size:13px;line-height:1.25;max-width:100%;padding:6px 8px;background:#192830;color:#e0f2ef;border:1px solid #385252;border-radius:7px}
@@ -295,9 +295,9 @@ body[data-rendered] .viewer .v-loading{display:none}
  .viewer .v-head #vOpen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .viewer .stableSummary output{width:100%}
 }
-.viewer #vOpen :is(#path_world,#path_imm){background:var(--accent);border-color:var(--accent);color:#0c2422}
-.viewer #vOpen :is(#path_world,#path_imm):hover{background:#b3efe0;color:#102625}
-.viewer #vOpen :is(#path_world,#path_imm)[aria-pressed=true]{background:#19433f;color:#c5fff1}
+.viewer #vOpen :is(#path_world,#path_imm,#path_identity){background:var(--accent);border-color:var(--accent);color:#0c2422}
+.viewer #vOpen :is(#path_world,#path_imm,#path_identity):hover{background:#b3efe0;color:#102625}
+.viewer #vOpen :is(#path_world,#path_imm,#path_identity)[aria-pressed=true]{background:#19433f;color:#c5fff1}
 .viewer #worldTools button[aria-pressed=true]{color:var(--accent);background:#17312f;border-color:#40756f}
 .viewer #worldReading{font-variant-numeric:tabular-nums}
 .viewer #worldReading output{white-space:nowrap}

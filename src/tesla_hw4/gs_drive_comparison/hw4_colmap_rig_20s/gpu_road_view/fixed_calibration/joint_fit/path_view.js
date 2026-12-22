@@ -375,6 +375,9 @@ const pathReview=(()=>{
               base.forEach((rows,k)=>rows.forEach((car,i)=>{car.imm=run.imm[k][i]}));
               target.imm=base;
               target.crossing=updated;
+              if(run.identity){
+                target.identity=multiMatch.prepare(run.identity,db,edited,clock,rig,hash,raw);
+              }
             }
           }else{
             target.world=multiMatch.prepare(run,db,edited,clock,rig,hash,raw);
@@ -619,7 +622,25 @@ const pathReview=(()=>{
         direction.textContent='차량 방향 전후';
         direction.title='기존 IMM과 방향·위치 연속 보정을 같은 차에서 비교합니다.';
         direction.onclick=()=>choose('crossing');
-        by('vOpen').prepend(direction);
+        if(layers.identity){
+          by('vInspect').append(direction);
+          const identity=document.createElement('button');
+          identity.type='button';
+          identity.id='path_identity';
+          identity.textContent='차량 ID·이동 전후';
+          identity.title='현재 시각의 기존 방향 보정과 가림 대응 결과를 나란히 봅니다.';
+          identity.onclick=()=>{
+            if(locked())return;
+            const wasPaired=by('motionCompare').checked&&by('motionMode').value==='identity';
+            if(wasPaired){
+              by('motionCompare').checked=false;
+              by('motionCompare').dispatchEvent(new Event('change',{bubbles:true}));
+            }else{
+              jump(['identity','',playbackIndex(frame)],'identity',by('sourceCamera').value);
+            }
+          };
+          by('vOpen').prepend(identity);
+        }else by('vOpen').prepend(direction);
       }else by('vOpen').prepend(latest);
       entry.textContent='이전 정지·이동 보정 전후';
       by('vInspect').append(entry);
@@ -804,6 +825,7 @@ const pathReview=(()=>{
   }
   function sync(kind,active,paired){
     if(!toolbar?.isConnected)return;
+    by('path_identity')?.setAttribute('aria-pressed',String(active&&paired&&kind==='identity'));
     isGap=kind==='gap';
     isCrossing=kind==='crossing';
     isImm=kind==='imm'||isCrossing;
