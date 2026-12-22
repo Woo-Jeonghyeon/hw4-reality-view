@@ -84,6 +84,25 @@ def pixel_errors(views, models, values):
     return skipped
 
 
+def reference(replay):
+    """Use the last published world pass for the IMM comparison."""
+    if ("beforeIMM" in replay) != ("imm" in replay):
+        raise ValueError("incomplete IMM replay")
+    if "beforeIMM" not in replay:
+        return replay["beforeWorld"], "joint_to_world", {}
+    counts = dict(stationary=0, straight=0, turn=0)
+    for frame, scores in zip(replay["frames"], replay["imm"], strict=True):
+        for row, values in zip(frame, scores, strict=True):
+            if (len(values) != 8 or not np.isfinite(values).all()
+                    or min(values[:3]) < 0. or abs(sum(values[:3])-1.) > .00002
+                    or values[3] < 0. or any(v not in (0, 1) for v in values[5:])
+                    or bool(values[5]) != (row[13] == "stopped")
+                    or (values[6] and not values[5])):
+                raise ValueError("invalid mixture diagnostics")
+            counts[("stationary", "straight", "turn")[int(np.argmax(values[:3]))]] += 1
+    return replay["beforeIMM"], "world_to_imm", counts
+
+
 def evaluate(db, replay, models, poses, cohorts=None):
     if db["fps"] != 30 or db["seq"] != replay["seq"] or replay["rig"] != db["rig"]:
         raise ValueError("incompatible synchronized replay")
@@ -98,7 +117,8 @@ def evaluate(db, replay, models, poses, cohorts=None):
     status = defaultdict(int)
     total = predicted = 0
     seen = set()
-    packets = zip(replay["beforeWorld"], replay["frames"], replay["assigned"],
+    baseline, comparison, counts_by_mode = reference(replay)
+    packets = zip(baseline, replay["frames"], replay["assigned"],
                   db["images"], poses, db["seq"], strict=True)
     for k, (old, new, assigned, images, ego, _) in enumerate(packets):
         if len({r[0] for r in old}) != len(old):
@@ -145,7 +165,8 @@ def evaluate(db, replay, models, poses, cohorts=None):
         if counts.get(field):
             diagnostics[field] = dict(threshold=threshold,
                                       above=(np.array(values[field]) > threshold).sum(0).tolist())
-    return dict(order=["before", "after"], frames=len(db["seq"]), rows=total,
+    return dict(order=["before", "after"], comparison=comparison,
+                modes=counts_by_mode, frames=len(db["seq"]), rows=total,
                 predicted=predicted, segments=len(seen), states=dict(status),
                 behind_camera=skipped, metrics=summarize(values), diagnostics=diagnostics)
 
@@ -158,12 +179,50 @@ def display_poses(db):
             for k, s in enumerate(db["seq"])]
 
 
+def acquisition(replay, captures, hz):
+    """Measure corrections against one-step constant-velocity predictions.
+
+    The last camera set can predate a short outage. The prediction always
+    starts at the preceding capture for the same ID and segment. This is
+    an innovation metric. It cannot confirm physical identity or position.
+    """
+    direct = {}
+    previous = {}
+    values = defaultdict(list)
+    packets = zip(replay['seq'], captures, replay['beforeIMM'], replay['frames'],
+                  replay['assigned'], strict=True)
+    for k, (stamp, pose, before, after, assigned) in enumerate(packets):
+        for a, b, refs in zip(before, after, assigned, strict=True):
+            key = tuple(a[:2])
+            lenses = {c for c, _ in refs} if not a[12] else set()
+            xy = np.array([world_pose(r[5:8], pose)[0] for r in (a, b)])
+            if lenses and key in previous and previous[key][0] == k-1:
+                _, t, position, velocity, observed = previous[key]
+                residual = xy - position - velocity*((stamp-t)/hz)
+                cm = 100.*np.linalg.norm(residual, axis=1)
+                if not observed:
+                    values['reacquired_cm'].append(cm)
+                if key in direct:
+                    last, cameras = direct[key]
+                    if k-last <= 15 and lenses.isdisjoint(cameras):
+                        values['changed_camera_cm'].append(cm)
+            if lenses:
+                direct[key] = k, lenses
+            previous[key] = k, stamp, xy, np.array([a[8:10], b[8:10]]), bool(lenses)
+    return summarize(values)
+
+
 def audit(db, replay, cohorts=None):
     data = RIG_PATH.read_bytes()
     if sha256(data).hexdigest() != replay["rig"]:
         raise ValueError("calibration mismatch")
     models = {name: np.asarray(v) for name, v in json.loads(data)["models"].items()}
-    return evaluate(db, replay, models, display_poses(db), cohorts)
+    report = evaluate(db, replay, models, display_poses(db), cohorts)
+    if report["comparison"] == "world_to_imm":
+        clock = EgoClock.recording(db["seq"], clip=db.get("validation_clip", "clip_00"))
+        captures = (clock.advance(s).pose() for s in db["seq"])
+        report["innovation"] = acquisition(replay, captures, db["hz"])
+    return report
 
 
 def main():

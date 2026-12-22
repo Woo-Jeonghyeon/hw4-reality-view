@@ -26,7 +26,7 @@ The [ground transforms](../src/hw4_approved_road.py) adjust both pillar cameras 
 | Camera geometry and trajectory | [Calibration](../src/calibrate_hw4_road.py), [COLMAP rig](../src/hw4_colmap_rig.py) | Estimate coordinate transforms and process camera poses across views. |
 | Static background | [Scene construction](../src/hw4_final_calibration_gs.py), [Joint training](../src/.orbit-review/rigfit/fit.py) | Fit shared Gaussians to observations from multiple cameras. |
 | Road surface | [Front and repeater views](../src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/near_repeater.py), [Ground Gaussians](../src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/final_ground_splats.py) | Match road markings and refine their ground coordinates. |
-| Vehicles | [Detection](../src/hw4_traffic_masks.py), [Sequential tracking](../src/hw4_live_vehicles.py) | Estimate vehicle positions as observations arrive. |
+| Vehicles | [Detection](../src/hw4_traffic_masks.py), [Sequential tracking](../src/hw4_live_vehicles.py), [World motion](../src/hw4_world_motion.py), [Camera checks and IMM](../src/hw4_motion_review.py) | Match detections and refine poses as observations arrive. |
 | Occupancy | [Six-camera inference](../src/export_hw4_occ.py), [Motion checks](../src/hw4_occ_motion.py) | Compare occupied space with tracked vehicles at the same exposure. |
 | GPU viewer | [Viewer template](../src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/joint_fit.html), [Road shader](../src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/registered_surface.js) | Composite the scene and camera-derived road textures in WebGL 2. |
 
@@ -245,7 +245,7 @@ Open the local viewer to play the 20-second drive. The four main checkboxes cont
 | 실험과 비교 | Additional comparisons and calibration controls |
 | 자차 주행 정보 | Speed, steering angle, yaw rate, acceleration and track counts |
 
-The [world motion comparison](#causal-world-motion) holds the scene, calibration and rendering resolution fixed. To review the preceding tracker, use `?review=multi`.
+The [latest tracking comparison](#vehicle-motion-with-camera-checks) holds the scene, calibration and rendering resolution fixed. Open `?review=imm&sample=all` to compare the two latest versions. Earlier comparisons are available at `?review=world` and `?review=multi`.
 
 ### Vehicle motion classification
 
@@ -278,9 +278,81 @@ For 39 tracks near the parking row, median displacement over half a second fell 
 
 Replaying prefixes of 36, 119, 175, 285, 477 and 599 frames produced the same vehicle outputs through each cutoff. Run the export command above and `python -B -m unittest test_hw4_joint_state` to check the motion pass. The scene and detector inputs are prepared separately.
 
+### Vehicle motion with camera checks
+
+In the local viewer, select **차량 추적 전후** or open `joint_fit.html?review=imm&sample=all`. The left pane replays the [previous world tracker](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-dd1f664). The right pane uses camera reprojection and an interacting multiple model (IMM) filter. The two views share the six camera clocks, calibration, 640 × 360 renderer, road photos and jointly fitted scene. Select **20초 전체 지표 보기** for numerical results, including excursions over 10 cm.
+
+| Scene | What to inspect |
+| --- | --- |
+| `sample=pillar` · 3.83 s · #65 | A vehicle in the right pillar view. Its estimated centre moves 81.5 → 25.1 cm in the preceding 0.5 s. |
+| `sample=moving` · 7.37 s · #92 | Oncoming traffic seen by several cameras. Compare the short trails during the pass. |
+| `sample=stopped` · 9.33 s · #188 | A regression in the right camera overlap. The estimated centre moves 16.5 → 71.5 cm over 0.5 s. |
+| `sample=residual` · 11.37 s · #321 | The current pose is predicted. A car can drift into a visibility gap if the prior anchor was wrong. |
+
+#### Estimation
+
+1. [Project the locked body](../src/hw4_body_projection.py) at capture time. For each assigned camera, differentiate the projected 3D box edges with respect to horizontal world position. Use the box centre and bottom as image cues. For a partial silhouette, the visible side can constrain bearing. A clipped box does not establish new depth.
+2. [Mix the motion hypotheses](../src/hw4_vehicle_imm.py). Each ID and segment has stationary, constant velocity and coordinated turn branches. The filter mixes the previous branch means and covariances, predicts each model and updates the probabilities using the observation likelihood and the existing motion classification. The percentages in the viewer describe motion. The upstream tracker still decides whether a vehicle exists and whether to display it.
+3. [Verify the stationary anchor](../src/hw4_park_anchor.py). Use up to 1.65 s of earlier and current bearings. For a nearly head-on approach, relative height changes **within one lens** can help constrain range. A vertical contact mismatch weakens the depth correction. A parked car held through a completely blind tick keeps its world position. A [parking-row orientation](../src/hw4_parking_axis.py) can be initialized from nearby vehicles at birth.
+4. [Update the displayed pose](../src/hw4_motion_review.py). Bound the correction relative to predicted travel after switching cameras. A returning ID keeps its filter history but yields to continuously visible neighbours when footprints conflict. Apply the display delay separately. The display prediction never enters the next observation.
+
+The earlier world estimate, the fitted body and the detector boxes share evidence. These probabilities and covariance estimates are model-dependent. They have not been calibrated against surveyed vehicle positions. The tracker uses available measurements through each aligned capture. The 3DGS scenery and the replay assets are prepared offline. Video playback at 30 fps says nothing about live tracking throughput.
+
+#### Paired results
+
+The left side of each arrow is the previous world tracker. We replayed identical detections and camera assignments. All 9,785 vehicle samples on the main interval retained their IDs, segment boundaries, state labels and visibility flags. This isolates the pose update. It cannot remove an existing blink or repair a broken identity. The footprint check found no new overlaps. We replayed 22 truncated sequences across the nine intervals. At every cutoff the assignments, poses and mixture diagnostics matched the corresponding prefix of the full replay.
+
+| Main replay, 20 seconds | Paired samples | Before | After |
+| --- | ---: | ---: | ---: |
+| Stopped, median displacement over 0.5 s (cm) | 2,200 | 33.35 | 25.83 |
+| Moving, lateral P95 (cm) | 2,006 | 3.73 | 3.28 |
+| Moving, longitudinal P95 (cm) | 2,006 | 12.90 | 13.48 |
+| All states, lateral P95 (cm) | 7,968 | 5.09 | 4.13 |
+| Windows with lateral deviation above 10 cm | 7,968 | 53 | 29 |
+| Reacquisition, correction P95 (cm) | 348 | 23.45 | 17.68 |
+| Camera change, correction P95 (cm) | 20 | 17.99 | 11.69 |
+| Projected contact residual P95 (px) | 6,540 | 15.60 | 16.00 |
+
+The 20 camera changes give limited evidence. Their median correction **increased** from 2.49 to 2.78 cm. Among 50 stationary track segments with enough history, median drift decreased on 38 and increased on 12. In the inspected right-side stationary group the median displacement fell from 47.85 to 39.98 cm, while contact residual P95 rose from 17.87 to 19.41 px. For left-side moving traffic, lateral P95 fell from 4.21 to 3.61 cm and contact residual P95 fell from 16.55 to 14.11 px.
+
+A lateral or longitudinal deviation compares the midpoint of seven consecutive poses with the midpoint of the line between the endpoints, 0.2 s apart. Axes follow the ego heading at the middle sample. Stopped displacement compares the endpoints of 16 consecutive poses. Windows retain one ID and segment, and state-specific windows require one label throughout. Real acceleration and turning contribute to the deviations. Overlapping windows can count one disturbance several times.
+
+The contact residual compares the lower centre of the projected body box with the lower centre of its detection at capture time, in 640 × 416 detector pixels. It excludes predicted samples, boxes within 3 px of a boundary and boxes smaller than 6 px on either axis. This uses the same detections that inform the tracker, so it is a consistency check. The distance to the true tire contact point is unknown.
+
+#### Additional intervals from the same recording
+
+All nine non-overlapping intervals use one fixed set of parameters. The last row of footage was evaluated after fixing the estimator. A dash means there was no qualifying window. The pooled row uses all eligible samples, so longer tracks have greater weight.
+
+| Source and first–last sampled frame | Seconds | All lateral P95 (cm) | Moving lateral P95 (cm) | Stopped median (cm) | Contact P95 (px) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `clip_00` · 372–1090 | 20 | 5.09 → 4.13 | 3.73 → 3.28 | 33.35 → 25.83 | 15.60 → 16.00 |
+| `clip_00` · 1116–1384 | 7.5 | 4.89 → 3.63 | 3.44 → 3.31 | 11.84 → 15.08 | 14.66 → 12.64 |
+| `clip_00` · 1404–2122 | 20 | 3.12 → 2.55 | 3.64 → 3.19 | 0.00 → 0.00 | 12.20 → 12.57 |
+| `clip_01` · 3510–4228 | 20 | 3.08 → 2.46 | 1.37 → 1.62 | — | 14.19 → 13.16 |
+| `clip_04` · 10020–10738 | 20 | 5.51 → 4.61 | 4.86 → 3.75 | 47.74 → 45.50 | 20.73 → 20.63 |
+| `clip_02` · 5475–6193 | 20 | 4.99 → 3.71 | 4.43 → 3.29 | 113.55 → 99.65 | 18.54 → 15.70 |
+| `clip_02` · 5100–5458 | 10 | 5.14 → 4.31 | 4.26 → 2.95 | 39.99 → 58.72 | 19.40 → 15.29 |
+| `clip_03` · 7205–8607 | 39 | 3.01 → 2.69 | 0.94 → 1.18 | 5.23 → 11.15 | 11.02 → 11.38 |
+| `clip_04` · 9275–9993 | 20 | 4.82 → 3.87 | 3.97 → 3.28 | 48.98 → 46.48 | 19.02 → 19.79 |
+| **Pooled** | **176.5** | **4.53 → 3.63** | **3.69 → 3.13** | **5.80 → 7.04** | **16.62 → 16.25** |
+
+All-state lateral P95 fell in every interval. Across 35,536 overlapping windows, the count above 10 cm fell from 175 to 95. Moving-only lateral P95 rose in two intervals. Across 5,201 stopped windows the median displacement increased, even though its P95 fell from 132.14 to 121.06 cm. On 378 disjoint stopped windows, sampled greedily per track, the median fell from 9.45 to 6.32 cm. This sensitivity to sampling and the pooled increase in reacquisition P95 (25.61 → 27.47 cm) are reasons to inspect individual failures. Further recordings and independent position references are needed to test generalization.
+
+#### Reproduce the comparison
+
+Use the [local replay](#local-replay) command and the same synchronized mask cache. The export retains `beforeWorld` (after six-camera matching and motion classification), `beforeIMM` (previous world tracker), `frames` (new poses) and `imm` (per-pose diagnostics). Older exports without the last motion pass keep their original comparison. From `src/` run
+
+```powershell
+python -B -m unittest test_hw4_body_projection test_hw4_parking_axis test_hw4_park_anchor test_hw4_vehicle_imm test_hw4_motion_review test_hw4_motion_replay
+python -B audit_hw4_world.py --audit "$work/telemetry.json.gz" --replay "$joint/multi_vehicle_data.js"
+python -B validate_hw4_world_drive.py --folder tesla_hw4/videos/clip_04 --clip clip_04 --pre-roll 8705 9265 --start 9275 --frames 600 --prefix 200 450 --out "$work/clip04-imm"
+```
+
+The [audit](../src/audit_hw4_world.py) checks identity, state, visibility, finite values, mixture weights and new overlaps. It reports motion and image metrics separately. The camera-change check uses the previous capture, its velocity and the current exposure time. A change requires two disjoint camera sets no more than 15 display ticks apart. A reacquisition needs a direct 3D observation following a tick without one. Both checks require the same ID and segment on consecutive ticks. An ID swap can evade these checks.
+
 ### Causal world motion
 
-Select **정지·이동 보정 전후** or open `joint_fit.html?review=world&sample=all` in the local viewer. The left side shows the previous motion classifier and the right side adds the world motion filter. Both sides use the same associations, visibility, vehicle sizes, camera poses, static scene and road. Select **오른쪽 정지차** (9.33 s), **왼쪽 이동차** (7.37 s) or **밀림이 남은 차** (11.37 s) to follow a single track. The last example shows a regression. Open **20초 전체 지표 보기** for the aggregate results.
+Select **이전 정지·이동 보정 전후** or open `joint_fit.html?review=world&sample=all` in the local viewer. The left side shows the previous motion classifier and the right side adds the world motion filter. Both sides use the same associations, visibility, vehicle sizes, camera poses, static scene and road. Select **오른쪽 정지차** (9.33 s), **왼쪽 이동차** (7.37 s) or **밀림이 남은 차** (11.37 s) to follow a single track. The last example shows a regression. Open **20초 전체 지표 보기** for the aggregate results.
 
 The [world motion filter](../src/hw4_world_motion.py) keeps one state per 3D ID and continuous segment across cameras. A stopped vehicle holds its world position between observations. An angular residual beyond the tolerance can move the anchor in bounded steps. Recent parallax and nearby parked vehicles can constrain range. A moving vehicle follows a coordinated turn with damped longitudinal acceleration. New observations correct the estimate according to camera geometry. The tracker never feeds a pose extrapolated to display time back into the filter.
 
@@ -322,7 +394,7 @@ The high-speed interval had only five eligible stopped tracks. Four drifted more
 
 #### Reproduction and timing
 
-Run the [joint export](#local-replay) above with the calibrated rig, camera clock and local assets. It stores previous poses in `beforeWorld` and refined poses in `frames`. The [audit](../src/audit_hw4_world.py) only reads the outputs. The [interval validator](../src/validate_hw4_world_drive.py) uses the six video files and matching camera and telemetry tables, without requiring a new Gaussian scene. Give it a fresh output folder.
+Run the [joint export](#local-replay) above with the calibrated rig, camera clock and local assets. In current exports, this earlier experiment compares `beforeWorld` with `beforeIMM`. In the original two-pass export the latter was called `frames`. The [audit](../src/audit_hw4_world.py) only reads the outputs. The [interval validator](../src/validate_hw4_world_drive.py) uses the six video files and matching camera and telemetry tables, without requiring a new Gaussian scene. Give it a fresh output folder.
 
 ```powershell
 python -B -m unittest test_hw4_world_motion

@@ -111,7 +111,7 @@ def observe(args, cache):
     return db, clock
 
 def compare(db, cache, prefixes):
-    """Recompute association and both motion estimates at each causal cutoff."""
+    """Recompute association and all motion estimates at each causal cutoff."""
     n = len(db['seq'])
     if any(p < 1 or p >= n for p in prefixes):
         raise ValueError('invalid prefix length')
@@ -127,7 +127,7 @@ def compare(db, cache, prefixes):
         if result is None:
             result = current
             continue
-        for key in ('seq', 'frames', 'beforeWorld', 'links', 'assigned'):
+        for key in ('seq', 'frames', 'beforeWorld', 'beforeIMM', 'imm', 'links', 'assigned'):
             if current[key] != result[key][:size]:
                 raise ValueError(f'changed {key} at prefix {size}')
         if any(result['bodies'][k] != v for k, v in current['bodies'].items()):

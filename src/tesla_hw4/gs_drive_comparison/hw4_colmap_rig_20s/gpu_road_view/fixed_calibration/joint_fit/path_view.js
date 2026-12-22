@@ -227,8 +227,8 @@ const multiMatch=(()=>{
 /* Paired causal replays. Only the local review controls know these bookmarks. */
 const pathReview=(()=>{
   const by=id=>document.getElementById(id);
-  const owns=choice=>choice==='world'||choice==='kinematic'||choice==='gap'||choice==='multi';
-  const modes=choice=>choice==='world'?['multi','world']:choice==='multi'?['gap','multi']:choice==='gap'?['kinematic','gap']:['telemetry','kinematic'];
+  const owns=choice=>choice==='imm'||choice==='world'||choice==='kinematic'||choice==='gap'||choice==='multi';
+  const modes=choice=>choice==='imm'?['world','imm']:choice==='world'?['multi','world']:choice==='multi'?['gap','multi']:choice==='gap'?['kinematic','gap']:['telemetry','kinematic'];
   const examples=[
     ['start','처음부터',0],
     ['parking','오른쪽 주차열',72,54,-2.35,.32,17],
@@ -236,7 +236,7 @@ const pathReview=(()=>{
     ['handover','카메라 전환',229,196,1.57,.45,19],
     ['gap','16.40초',492,459,2.43,.35,18]
   ];
-  let toolbar, details, frames, poses, zoom, focusId, frameKey, layers, isGap, isMulti, isWorld;
+  let toolbar, details, frames, poses, zoom, focusId, frameKey, layers, isGap, isMulti, isWorld, isImm;
   let baselineReasons, gapCases;
   const gapFocus=['review','5.80초 · 왼쪽',174,76];
   const reasonText={occupied:'차체 겹침',conflict:'검출 충돌',uncertain:'위치 불확실',
@@ -343,7 +343,29 @@ const pathReview=(()=>{
               return old.length!==r.length||r.some((x,j)=>(j<2||j>=12)&&old[j]!==x);
             })))throw Error('정지·이동 비교 차량이나 관측이 일치하지 않아요.');
           target.multi=multiMatch.prepare({...run,frames:run.beforeWorld},db,edited,clock,rig,hash,raw,target.gap);
-          target.world=multiMatch.prepare(run,db,edited,clock,rig,hash,raw);
+          if(run.beforeIMM || run.imm){
+            if(run.beforeIMM?.length!==run.frames.length||run.imm?.length!==run.frames.length||
+               run.frames.some((f,k)=>f.length!==run.beforeIMM[k].length||f.length!==run.imm[k].length||
+                 f.some((r,i)=>{
+                   const old=run.beforeIMM[k][i],m=run.imm[k][i];
+                   return old.length!==r.length||r.some((x,j)=>(j<2||j>=12)&&old[j]!==x)||
+                     m?.length!==8||!m.every(Number.isFinite)||m.slice(0,4).some(v=>v<0)||
+                     Math.abs(m[0]+m[1]+m[2]-1)>.00002||!!m[5]!== (r[13]==='stopped');
+                 })))throw Error('두 추정기의 차량이나 모델 확률이 일치하지 않아요.');
+            const previous=multiMatch.prepare({...run,frames:run.beforeIMM},db,edited,clock,rig,hash,raw);
+            const updated=multiMatch.prepare(run,db,edited,clock,rig,hash,raw);
+            for(const [k,rows] of updated.entries()){
+              for(const [i,car] of rows.entries()){
+                if(car.id!==run.frames[k][i][0]||car.segment!==run.frames[k][i][1])
+                  throw Error('차량 추적 번호가 달라요.');
+                car.imm=run.imm[k][i];
+              }
+            }
+            target.world=previous;
+            target.imm=updated;
+          }else{
+            target.world=multiMatch.prepare(run,db,edited,clock,rig,hash,raw);
+          }
         }else{
           target.multi=multiMatch.prepare(run,db,edited,clock,rig,hash,raw,target.gap);
         }
@@ -484,9 +506,10 @@ const pathReview=(()=>{
   }
   // These are review bookmarks only. They never feed back into the filter.
   const worldExamples=[
-    ['stopped','오른쪽 정지차',280,188],
+    ['pillar','필러 정지차',115,65],
+    ['stopped','카메라 겹침',280,188],
     ['moving','왼쪽 이동차',221,92],
-    ['residual','밀림이 남은 차',341,321]
+    ['residual','미관측 구간',341,321]
   ];
 
   function worldSummary(){
@@ -495,10 +518,14 @@ const pathReview=(()=>{
     panel.id='worldStats';
     panel.hidden=true;
     panel.innerHTML='<summary>20초 전체 지표 보기</summary>';
-    panel.addEventListener('toggle',()=>{
-      if(!panel.open||panel.querySelector('table'))return;
+    panel.refresh=()=>{
+      if(!panel.open)return;
+      const source=isImm?'imm':'world';
+      if(panel.dataset.source===source)return;
+      panel.dataset.source=source;
+      panel.querySelectorAll('table,p').forEach(n=>n.remove());
       const score=layer=>{
-        const tracks=new Map(),still=[],moving=[],along=[],all=[];
+        const tracks=new Map(),still=[],lateral=[],moving=[],along=[],all=[];
         for(const [k,rows] of layer.entries()){
           for(const car of rows){
             const key=car.id+'/'+car.segment;
@@ -518,15 +545,16 @@ const pathReview=(()=>{
             const h=poses[k-3][2],c=Math.cos(h),s=Math.sin(h);
             const cross=Math.abs(c*dx-s*dy);
             all.push(cross);
+            if(win.every(p=>p.state==='stopped'))lateral.push(cross);
             if(win.every(p=>p.state==='moving')){
               moving.push(cross);
               along.push(Math.abs(s*dx+c*dy));
             }
           }
         }
-        return {still,moving,along,all};
+        return {still,lateral,moving,along,all};
       };
-      const a=score(layers.multi),b=score(layers.world);
+      const [a,b]=modes(source).map(key=>score(layers[key]));
       const quantile=(arr,p=.95)=>{
         if(!arr.length)return '—';
         const x=arr.slice().sort((m,n)=>m-n),i=(x.length-1)*p,j=Math.floor(i);
@@ -536,10 +564,12 @@ const pathReview=(()=>{
       let html='<table><thead><tr><th>차량과 지표</th><th>보정 전</th><th>보정 후</th><th>측정 구간</th></tr></thead><tbody>';
       for(const [title,key,format] of [
         ['정지 · 0.5초 이동 중앙값','still',arr=>quantile(arr,.5)],
+        ['정지 · 좌우 흔들림 P95','lateral',quantile],
         ['이동 · 좌우 흔들림 P95','moving',quantile],
         ['이동 · 앞뒤 흔들림 P95','along',quantile],
         ['이동 · 좌우 10cm 초과','moving',counts],
-        ['전체 · 좌우 흔들림 P95','all',quantile]
+        ['전체 · 좌우 흔들림 P95','all',quantile],
+        ['전체 · 좌우 10cm 초과','all',counts]
       ]){
         html+='<tr><th scope="row">'+title+'</th><td>'+format(a[key])+'</td><td>'+format(b[key])+
           '</td><td>'+a[key].length.toLocaleString('ko-KR')+'</td></tr>';
@@ -547,7 +577,8 @@ const pathReview=(()=>{
       panel.insertAdjacentHTML('beforeend',html+'</tbody></table>'+
         '<p>예측을 포함한 전체 기록에서 같은 ID의 연속 구간을 한 프레임씩 옮겨 측정했어요. 같은 사건이 여러 번 집계될 수 있어요.</p>'+
         '<p>흔들림은 0.2초 간격의 두 위치를 직선으로 이었을 때 중간 시점이 벗어난 거리예요. P95는 측정값의 95%가 이 값 이하라는 뜻이에요. 실제 회전과 가속의 영향도 포함돼요.</p>');
-    });
+    };
+    panel.addEventListener('toggle',panel.refresh);
     return panel;
   }
 
@@ -557,22 +588,32 @@ const pathReview=(()=>{
     entry.type='button';
     entry.textContent='정지·이동 보정 전후';
     entry.title='같은 차의 6카메라 매칭 위치와 월드 좌표 보정 결과를 나란히 봅니다.';
-    by('vOpen').prepend(entry);
+    let latest;
+    if(layers.imm){
+      latest=document.createElement('button');
+      latest.id='path_imm';
+      latest.type='button';
+      latest.textContent='차량 추적 전후';
+      latest.title='직전 월드 좌표 추정과 재투영·IMM 적용 결과를 같은 시각에 비교합니다.';
+      by('vOpen').prepend(latest);
+      entry.textContent='이전 정지·이동 보정 전후';
+      by('vInspect').append(entry);
+    }else by('vOpen').prepend(entry);
     const tools=document.createElement('span');
     tools.id='worldTools';
     tools.hidden=true;
     toolbar.prepend(tools);
-    const open=(example,view=by('sourceCamera').value)=>{
+    const open=(example,view=by('sourceCamera').value,mode=isImm?'imm':'world')=>{
       if(!example){
-        jump(['start','',0],'world',view);
+        jump(['start','',0],mode,view);
         return;
       }
       const [key,title,k,id]=example;
-      const car=layers.world[k]?.find(o=>o.id===id);
+      const car=layers[mode][k]?.find(o=>o.id===id);
       if(!car)return;
       const [x,y]=car.pose;
       const yaw=view==='chase'?Math.atan2(-x-.42,-y):undefined;
-      jump([key,title,k,id,yaw,.37,17],'world',view);
+      jump([key,title,k,id,yaw,.37,17],mode,view);
     };
     const add=(id,label,action)=>{
       const b=document.createElement('button');
@@ -589,17 +630,20 @@ const pathReview=(()=>{
       button.title=(k/30).toFixed(2)+'초 · #'+id;
     }
     const query=new URLSearchParams(location.search);
-    let linked=query.get('review')==='world';
-    entry.onclick=()=>{
-      const name=linked?query.get('sample'):null;
-      const requested=linked?query.get('cameraView'):null;
-      linked=false;
+    let link=query.get('review');
+    const choose=mode=>{
+      const name=link===mode?query.get('sample'):null;
+      const requested=link===mode?query.get('cameraView'):null;
+      link=null;
       const view=Array.from(by('sourceCamera').options).some(o=>o.value===requested)?requested:undefined;
-      open(name==='all'?null:available.find(e=>e[0]===name)||available[0],view);
+      const sample=name||(mode==='imm'?'pillar':'stopped');
+      open(sample==='all'?null:available.find(e=>e[0]===sample)||available[0],view,mode);
     };
+    entry.onclick=()=>choose('world');
+    if(latest)latest.onclick=()=>choose('imm');
     const info=document.createElement('div');
     info.id='worldReading';info.hidden=true;
-    info.innerHTML='<span id="worldSource"></span><output id="worldMetric"></output>';
+    info.innerHTML='<span id="worldSource"></span><output id="worldMetric"></output><span id="worldModes"></span>';
     details.append(info);
   }
 
@@ -608,6 +652,18 @@ const pathReview=(()=>{
     const state=car?multiMatch.stateText[car.status]:'표시 없음';
     by('pathID').textContent=(id===undefined?'선택 없음':'#'+id)+' · '+state+' · '+(k/30).toFixed(2)+'초';
     by('worldSource').textContent=car?multiMatch.evidence(k,car,true):'';
+    const info=by('worldModes');
+    info.textContent='';
+    if(isImm&&car){
+      const item=layers.imm[k].find(o=>o.id===car.id&&o.segment===car.segment);
+      if(item?.imm){
+        const [still,cv,turn,sigma,,held,adjust,parking]=item.imm;
+        const fmt=p=>Math.round(p*100)+'%';
+        info.textContent='정지 '+fmt(still)+' · 직진 '+fmt(cv)+' · 선회 '+fmt(turn)+
+          (held?(adjust?' · 위치 재검증':' · 위치 고정'):'')+(parking?' · 주차열 방향':'');
+        info.title='운동 가설별 비중입니다. 차량 존재 확률과 달라요. 필터 위치 표준편차의 제곱합 제곱근 '+sigma.toFixed(2)+'m';
+      }
+    }
     field.textContent='';
     if(!car||!by('motionCompare').checked)return;
     const fixed=car.status==='stopped', length=fixed?15:6;
@@ -724,7 +780,8 @@ const pathReview=(()=>{
   function sync(kind,active,paired){
     if(!toolbar?.isConnected)return;
     isGap=kind==='gap';
-    isWorld=kind==='world';
+    isImm=kind==='imm';
+    isWorld=kind==='world'||isImm;
     isMulti=isWorld||kind==='multi';
     if(owns(kind))frames=modes(kind).map(name=>layers[name]);
     toolbar.hidden=!active||!owns(kind);
@@ -732,9 +789,11 @@ const pathReview=(()=>{
     const matching=kind==='multi'&&paired&&!toolbar.hidden;
     const worldPair=isWorld&&paired&&!toolbar.hidden;
     if(layers.world){
-      by('path_world').setAttribute('aria-pressed',String(worldPair));
+      by('path_world').setAttribute('aria-pressed',String(worldPair&&!isImm));
+      by('path_imm')?.setAttribute('aria-pressed',String(worldPair&&isImm));
       by('worldTools').hidden=!worldPair;
       by('worldStats').hidden=!worldPair;
+      if(worldPair)by('worldStats').refresh();
       by('worldReading').hidden=!isWorld||toolbar.hidden;
     }
     if(layers.multi){

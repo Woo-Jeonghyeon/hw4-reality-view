@@ -99,6 +99,7 @@ gs_drive_inputs.py
 hw4_approved_road.py
 hw4_auto_paint.py
 hw4_bearing_fit.py
+hw4_body_projection.py
 hw4_camera_clock.py
 hw4_causal_motion.py
 hw4_colmap_gaussians.py
@@ -128,6 +129,7 @@ hw4_lane_fragments.py
 hw4_left_history_patch.py
 hw4_live_vehicles.py
 hw4_marking_preservation.py
+hw4_motion_review.py
 hw4_near_vehicles.py
 hw4_occ_bearings.py
 hw4_occ_flow.py
@@ -139,6 +141,8 @@ hw4_occ_rig.py
 hw4_occ_surface.py
 hw4_occupancy_eval.py
 hw4_owned_mark.py
+hw4_park_anchor.py
+hw4_parking_axis.py
 hw4_photo_exposure_optimized.py
 hw4_photo_lane_handoff.py
 hw4_photo_lane_registration.py
@@ -161,6 +165,7 @@ hw4_trajectory.py
 hw4_tyre_contact.py
 hw4_vehicle_appearance.py
 hw4_vehicle_continuity.py
+hw4_vehicle_imm.py
 hw4_vehicle_motion.py
 hw4_world_motion.py
 hw4_world_photo_seams.py
@@ -290,6 +295,7 @@ tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_overlap_native.py
 tesla_hw4/road_pixel_check/surface_geometry_20s/code/verify_surface.mjs
 test_hw4_aligned.py
 test_hw4_bench.py
+test_hw4_body_projection.py
 test_hw4_camera_clock.py
 test_hw4_causal_motion.py
 test_hw4_detection_audit.py
@@ -298,11 +304,16 @@ test_hw4_ego_dynamics.py
 test_hw4_hold.py
 test_hw4_joint.py
 test_hw4_joint_state.py
+test_hw4_motion_replay.py
+test_hw4_motion_review.py
 test_hw4_near_vehicles.py
 test_hw4_occ_replay.py
 test_hw4_occupancy.py
+test_hw4_park_anchor.py
+test_hw4_parking_axis.py
 test_hw4_stable_vehicles.py
 test_hw4_vehicle_continuity.py
+test_hw4_vehicle_imm.py
 test_hw4_vehicle_motion.py
 test_hw4_vehicle_surfaces.py
 test_hw4_world_motion.py

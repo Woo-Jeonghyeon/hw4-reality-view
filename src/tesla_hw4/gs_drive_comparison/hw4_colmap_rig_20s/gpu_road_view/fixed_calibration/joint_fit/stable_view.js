@@ -28,7 +28,7 @@ const stableVehicleUI=(()=>{
     labels=by('stableLabels');select=by('stablePick');readout=by('stableInfo');
     select.onchange=()=>{
       preferred=select.value||null;
-      if(preferred&&['world','multi','gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
+      if(preferred&&['imm','world','multi','gap','kinematic','telemetry','adaptive','aligned','stationary'].includes(by('motionMode').value))labels.checked=true;
       if(by('traceSlow')?.getAttribute('aria-pressed')==='true')stop();
       alignedReview.clear();update();
     };
@@ -135,7 +135,7 @@ const stableVehicleUI=(()=>{
     if(focus){
       const dim=focus.body.size.map(v=>v.toFixed(2)).join(' × ');
       const speed=focus.offlineAnchor?'정지 가설':focus.status==='unknown'?'속도 판단 중':(focus.speed*3.6).toFixed(1)+' km/h';
-      const source=['multi','world'].includes(by('motionMode').value)?multiMatch.evidence(k,focus):events[focus.event];
+      const source=['multi','world','imm'].includes(by('motionMode').value)?multiMatch.evidence(k,focus):events[focus.event];
       readout.textContent='#'+focus.id+'  ·  '+words[focus.status]+'  ·  '+source+'  ·  '+speed+'  ·  '+dim+' m';
       const style=by('simpleBodies').checked?'단순 차체':focus.body.photo?(focus.predicted?'직전 사진':'관측 사진'):'사진 없음 · 기본 재질';
       readout.textContent+='  ·  '+style;
@@ -146,7 +146,7 @@ const stableVehicleUI=(()=>{
     return focus;
   }
   function draw(c,k,index,offset,objects){
-    const target=by('motionMode').value==='world'?preferred:preferred&&!offset&&by('motionMode').value==='multi'?
+    const target=['world','imm'].includes(by('motionMode').value)?preferred:preferred&&!offset&&by('motionMode').value==='multi'?
       String(multiMatch.original(k,Number(preferred))?.id??''):alignedReview.sourceId(preferred,offset);
     const focus=!offset&&by('motionCompare').checked?
       (target?objects.find(o=>String(o.id)===target):null):describe(objects,k);
@@ -190,7 +190,7 @@ const stableVehicleUI=(()=>{
           }
         }
       }
-      const picked=preferred&&o===focus&&['multi','world'].includes(by('motionMode').value);
+      const picked=preferred&&o===focus&&['multi','world','imm'].includes(by('motionMode').value);
       const detail=picked&&!by('motionCompare').checked&&!o.predicted?multiMatch.evidence(k,o):(o.predicted?'예측':'관측');
       const txt='#'+o.id+' '+(picked?words[o.status]+' · '+detail:o.predicted?'예측':o.offlineAnchor?'정지 가설':words[o.status]);
       const width=Math.ceil(overlay.measureText(txt).width)+14;
