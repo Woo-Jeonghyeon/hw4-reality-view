@@ -104,6 +104,7 @@ hw4_camera_clock.py
 hw4_causal_motion.py
 hw4_colmap_gaussians.py
 hw4_colmap_rig.py
+hw4_crossing.py
 hw4_detection_audit.py
 hw4_detection_extra.py
 hw4_detection_motion_check.py
@@ -149,6 +150,8 @@ hw4_photo_lane_registration.py
 hw4_photo_overlay.py
 hw4_photo_road.py
 hw4_photo_stable.py
+hw4_pose_continuity.py
+hw4_profile_fit.py
 hw4_rear_corner.py
 hw4_register_photo_seams.py
 hw4_road_server.cjs
@@ -298,6 +301,7 @@ test_hw4_bench.py
 test_hw4_body_projection.py
 test_hw4_camera_clock.py
 test_hw4_causal_motion.py
+test_hw4_crossing.py
 test_hw4_detection_audit.py
 test_hw4_display.py
 test_hw4_ego_dynamics.py

@@ -14,6 +14,7 @@ from hw4_joint_matching import JointTracker
 from hw4_joint_state import MotionBank
 from hw4_world_motion import WorldMotionBank
 from hw4_motion_review import MotionReviewBank
+from hw4_pose_continuity import HeadingFilter
 
 
 def replay(db, before, cache, stop):
@@ -23,6 +24,8 @@ def replay(db, before, cache, stop):
     motion = MotionBank(models)
     world = WorldMotionBank(models)
     review = MotionReviewBank(models)
+    heading = HeadingFilter(models)
+    before_heading = []
     before_world, before_imm, posterior = [], [], []
     frames, links, assigned, times = [], [], [], []
     archive = {}
@@ -49,6 +52,10 @@ def replay(db, before, cache, stop):
             before_imm.append(result)
             result = review.step(stamp/db['hz'], ego, delay, result, views, boxes, sizes)
             posterior.append([review.metadata(review.tracks[tuple(r[:2])]) for r in result])
+            before_heading.append(result)
+            by_id = {(camera, det['id']): mask for camera, objects in db['images'][k].items()
+                     for det, mask in zip(objects, masks[camera], strict=True)}
+            result = heading.step(stamp/db['hz'], ego, delay, result, views, by_id, sizes)
             times.append((perf_counter()-start)*1000.)
             for row in result:
                 key = '%d/%d' % tuple(row[:2])
@@ -60,7 +67,7 @@ def replay(db, before, cache, stop):
             assigned.append(views)
     return dict(seq=db['seq'][:stop], rig=db['rig'], frames=frames, bodies=archive,
                 links=links, assigned=assigned, beforeWorld=before_world,
-                beforeIMM=before_imm, imm=posterior), times
+                beforeIMM=before_imm, imm=posterior, beforeHeading=before_heading), times
 
 
 def validate(db, before, source):
@@ -99,7 +106,7 @@ def main():
         if not 0 < length < n:
             p.error('invalid prefix length')
         short, _ = replay(db, before, args.cache, length)
-        for name in ('seq', 'frames', 'beforeWorld', 'beforeIMM', 'imm', 'links', 'assigned'):
+        for name in ('seq', 'frames', 'beforeWorld', 'beforeIMM', 'beforeHeading', 'imm', 'links', 'assigned'):
             if short[name] != full[name][:length]:
                 raise ValueError(f'prefix mismatch {name} at {length}')
         if any(full['bodies'][i] != v for i,v in short['bodies'].items()):

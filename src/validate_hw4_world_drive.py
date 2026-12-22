@@ -127,7 +127,7 @@ def compare(db, cache, prefixes):
         if result is None:
             result = current
             continue
-        for key in ('seq', 'frames', 'beforeWorld', 'beforeIMM', 'imm', 'links', 'assigned'):
+        for key in ('seq', 'frames', 'beforeWorld', 'beforeIMM', 'beforeHeading', 'imm', 'links', 'assigned'):
             if current[key] != result[key][:size]:
                 raise ValueError(f'changed {key} at prefix {size}')
         if any(result['bodies'][k] != v for k, v in current['bodies'].items()):

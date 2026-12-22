@@ -112,6 +112,7 @@
 !/src/hw4_causal_motion.py
 !/src/hw4_colmap_gaussians.py
 !/src/hw4_colmap_rig.py
+!/src/hw4_crossing.py
 !/src/hw4_detection_audit.py
 !/src/hw4_detection_extra.py
 !/src/hw4_detection_motion_check.py
@@ -157,6 +158,8 @@
 !/src/hw4_photo_overlay.py
 !/src/hw4_photo_road.py
 !/src/hw4_photo_stable.py
+!/src/hw4_pose_continuity.py
+!/src/hw4_profile_fit.py
 !/src/hw4_rear_corner.py
 !/src/hw4_register_photo_seams.py
 !/src/hw4_road_server.cjs
@@ -309,6 +312,7 @@
 !/src/test_hw4_body_projection.py
 !/src/test_hw4_camera_clock.py
 !/src/test_hw4_causal_motion.py
+!/src/test_hw4_crossing.py
 !/src/test_hw4_detection_audit.py
 !/src/test_hw4_display.py
 !/src/test_hw4_ego_dynamics.py

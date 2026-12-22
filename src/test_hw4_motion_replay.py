@@ -69,6 +69,23 @@ class ReplayTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.report(data)
 
+    def test_direction_comparison_uses_imm_and_wraps_world_heading(self):
+        data = deepcopy(self.data)
+        data['beforeHeading'] = deepcopy(data['frames'])
+        data['beforeHeading'][1][0][5] += 2.0
+        data['frames'][0][0][7] = np.deg2rad(179)
+        data['frames'][1][0][7] = np.deg2rad(-179)
+        data['frames'][2][0][7] = np.deg2rad(-179)
+        self.assertEqual(self.report(data)['comparison'], 'imm_to_heading')
+        from audit_hw4_world import acquisition
+        metrics = acquisition(data, self.eye, 36.)
+        self.assertEqual(metrics['heading_step_deg']['above'], [0, 1])
+        self.assertEqual(metrics['innovation_m']['above'], [2, 0])
+        self.assertEqual(metrics['innovation_m']['n'], 15)
+        del data['imm'], data['beforeIMM']
+        with self.assertRaises(ValueError):
+            self.report(data)
+
     def test_legacy_replay_uses_previous_pair(self):
         data = deepcopy(self.data)
         del data['beforeIMM'], data['imm']

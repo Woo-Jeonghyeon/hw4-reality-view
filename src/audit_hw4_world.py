@@ -85,7 +85,9 @@ def pixel_errors(views, models, values):
 
 
 def reference(replay):
-    """Use the last published world pass for the IMM comparison."""
+    """Select the two most recent stages actually present in this export."""
+    if "beforeHeading" in replay and "beforeIMM" not in replay:
+        raise ValueError("missing IMM baseline")
     if ("beforeIMM" in replay) != ("imm" in replay):
         raise ValueError("incomplete IMM replay")
     if "beforeIMM" not in replay:
@@ -100,6 +102,8 @@ def reference(replay):
                     or (values[6] and not values[5])):
                 raise ValueError("invalid mixture diagnostics")
             counts[("stationary", "straight", "turn")[int(np.argmax(values[:3]))]] += 1
+    if "beforeHeading" in replay:
+        return replay["beforeHeading"], "imm_to_heading", counts
     return replay["beforeIMM"], "world_to_imm", counts
 
 
@@ -189,16 +193,22 @@ def acquisition(replay, captures, hz):
     direct = {}
     previous = {}
     values = defaultdict(list)
-    packets = zip(replay['seq'], captures, replay['beforeIMM'], replay['frames'],
+    baseline = replay.get('beforeHeading', replay['beforeIMM'])
+    packets = zip(replay['seq'], captures, baseline, replay['frames'],
                   replay['assigned'], strict=True)
     for k, (stamp, pose, before, after, assigned) in enumerate(packets):
         for a, b, refs in zip(before, after, assigned, strict=True):
             key = tuple(a[:2])
             lenses = {c for c, _ in refs} if not a[12] else set()
-            xy = np.array([world_pose(r[5:8], pose)[0] for r in (a, b)])
-            if lenses and key in previous and previous[key][0] == k-1:
-                _, t, position, velocity, observed = previous[key]
+            pair = [world_pose(r[5:8], pose) for r in (a, b)]
+            xy, yaw = (np.asarray(component) for component in zip(*pair))
+            continuous = key in previous and previous[key][0] == k-1
+            if continuous:
+                _, t, position, velocity, observed, prior_yaw = previous[key]
                 residual = xy - position - velocity*((stamp-t)/hz)
+                values['innovation_m'].append(np.linalg.norm(residual, axis=1))
+                values['heading_step_deg'].append([abs(degrees(angle(v))) for v in yaw-prior_yaw])
+            if lenses and continuous:
                 cm = 100.*np.linalg.norm(residual, axis=1)
                 if not observed:
                     values['reacquired_cm'].append(cm)
@@ -208,8 +218,14 @@ def acquisition(replay, captures, hz):
                         values['changed_camera_cm'].append(cm)
             if lenses:
                 direct[key] = k, lenses
-            previous[key] = k, stamp, xy, np.array([a[8:10], b[8:10]]), bool(lenses)
-    return summarize(values)
+            previous[key] = k, stamp, xy, np.array([a[8:10], b[8:10]]), bool(lenses), yaw
+    metrics = summarize(values)
+    for field, threshold in [('heading_step_deg', 10.), ('innovation_m', 1.)]:
+        if field in metrics:
+            samples = np.asarray(values[field])
+            metrics[field].update(threshold=threshold, above=(samples > threshold).sum(0).tolist(),
+                                  maximum=samples.max(0).tolist())
+    return metrics
 
 
 def audit(db, replay, cohorts=None):
@@ -218,7 +234,7 @@ def audit(db, replay, cohorts=None):
         raise ValueError("calibration mismatch")
     models = {name: np.asarray(v) for name, v in json.loads(data)["models"].items()}
     report = evaluate(db, replay, models, display_poses(db), cohorts)
-    if report["comparison"] == "world_to_imm":
+    if report["comparison"] in ("world_to_imm", "imm_to_heading"):
         clock = EgoClock.recording(db["seq"], clip=db.get("validation_clip", "clip_00"))
         captures = (clock.advance(s).pose() for s in db["seq"])
         report["innovation"] = acquisition(replay, captures, db["hz"])

@@ -26,7 +26,7 @@ The [ground transforms](../src/hw4_approved_road.py) adjust both pillar cameras 
 | Camera geometry and trajectory | [Calibration](../src/calibrate_hw4_road.py), [COLMAP rig](../src/hw4_colmap_rig.py) | Estimate coordinate transforms and process camera poses across views. |
 | Static background | [Scene construction](../src/hw4_final_calibration_gs.py), [Joint training](../src/.orbit-review/rigfit/fit.py) | Fit shared Gaussians to observations from multiple cameras. |
 | Road surface | [Front and repeater views](../src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/near_repeater.py), [Ground Gaussians](../src/tesla_hw4/road_pixel_check/surface_geometry_20s/code/final_ground_splats.py) | Match road markings and refine their ground coordinates. |
-| Vehicles | [Detection](../src/hw4_traffic_masks.py), [Sequential tracking](../src/hw4_live_vehicles.py), [World motion](../src/hw4_world_motion.py), [Camera checks and IMM](../src/hw4_motion_review.py) | Match detections and refine poses as observations arrive. |
+| Vehicles | [Detection](../src/hw4_traffic_masks.py), [Sequential tracking](../src/hw4_live_vehicles.py), [World motion](../src/hw4_world_motion.py), [Camera checks and IMM](../src/hw4_motion_review.py), [Heading continuity](../src/hw4_pose_continuity.py) | Match detections and refine poses as observations arrive. |
 | Occupancy | [Six-camera inference](../src/export_hw4_occ.py), [Motion checks](../src/hw4_occ_motion.py) | Compare occupied space with tracked vehicles at the same exposure. |
 | GPU viewer | [Viewer template](../src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/joint_fit.html), [Road shader](../src/tesla_hw4/gs_drive_comparison/hw4_colmap_rig_20s/gpu_road_view/registered_surface.js) | Composite the scene and camera-derived road textures in WebGL 2. |
 
@@ -245,7 +245,7 @@ Open the local viewer to play the 20-second drive. The four main checkboxes cont
 | 실험과 비교 | Additional comparisons and calibration controls |
 | 자차 주행 정보 | Speed, steering angle, yaw rate, acceleration and track counts |
 
-The [latest tracking comparison](#vehicle-motion-with-camera-checks) holds the scene, calibration and rendering resolution fixed. Open `?review=imm&sample=all` to compare the two latest versions. Earlier comparisons are available at `?review=world` and `?review=multi`.
+The [latest tracking comparison](#heading-and-position-continuity) holds the scene, calibration and rendering resolution fixed. Open `?review=crossing&sample=all` to compare the two latest versions. Earlier comparisons are available at `?review=imm`, `?review=world` and `?review=multi`.
 
 ### Vehicle motion classification
 
@@ -278,9 +278,45 @@ For 39 tracks near the parking row, median displacement over half a second fell 
 
 Replaying prefixes of 36, 119, 175, 285, 477 and 599 frames produced the same vehicle outputs through each cutoff. Run the export command above and `python -B -m unittest test_hw4_joint_state` to check the motion pass. The scene and detector inputs are prepared separately.
 
+### Heading and position continuity
+
+A turning vehicle can appear to travel straight when its position comes from one camera. The direction experiment uses the silhouette and the changing bearing as two more clues. It also exposed a failure mode at intersections. When two detections overlapped, a track could adopt a different orientation and depth in one step.
+
+Open **차량 방향 전후** in the viewer, or use `joint_fit.html?review=crossing`. The left pane shows the [previous IMM replay](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-a8ebe3a). The right pane adds the new pass. Select **측면 차량 방향** at 3.90 s or **오른쪽 차량** at 2.23 s. The arrow shows estimated body orientation relative to the host vehicle. Positive angles turn right. The line records 0.6 s of past displacement, so it can be short even when the arrow points sideways.
+
+#### What the tracker can see
+
+1. [Fit orientation candidates](../src/hw4_profile_fit.py) using instance outlines, fixed body dimensions and the calibrated camera. The [track history](../src/hw4_crossing.py) carries hypotheses across short gaps and checks new silhouettes against previous bearings.
+2. [Update world poses](../src/hw4_pose_continuity.py) using elapsed time, the shortest angular difference and the previous world velocity. Limit how quickly a new heading can replace the previous one. With a single camera the IMM usually supplies most of the position and speed. A rejected observation cannot start a new orientation for a coasting stopped track.
+3. Check for newly overlapping vehicle footprints at capture and display time. Preserve IDs, segment boundaries, body dimensions, visibility and state labels. Only the vehicle pass is causal. The viewer plays stored results over a scene fitted offline.
+
+#### What changed
+
+We evaluated the same nine intervals listed [below](#vehicle-motion-with-camera-checks), totaling 5,295 frames from one drive. Each transition joins consecutive samples of the same ID and segment, including predictions. The unpublished direction trial is a diagnostic baseline. The deployed comparison is IMM versus the new pass.
+
+| Measure | Previous IMM | Direction trial | New pass |
+| --- | ---: | ---: | ---: |
+| Heading changes over 10° in 39,979 transitions | 0 | 12 | 0 |
+| Maximum heading change | 2.88° | 143.37° | 4.87° |
+| Capture position residuals over 1 m | 6 | 14 | 0 |
+| Maximum capture residual | 1.28 m | 15.02 m | 0.84 m |
+| Display position residuals over 1 m | 3 | 11 | 0 |
+| Capture residuals over 0.5 m | 120 | 228 | 150 |
+| Lateral deviations over 10 cm in 35,536 windows | 95 | 489 | 146 |
+
+The residual is the distance from the previous world position advanced by the previous velocity for the elapsed time. Heading changes use wrapped world angles. Lateral deviation uses the midpoint of a 0.2 s window relative to the line between its ends, projected on the host's lateral axis. Overlapping windows can count the same event more than once. These measurements describe continuity. They cannot validate the true vehicle pose. The rate limit itself reduces the maximum measured angle and can delay a genuine turn.
+
+**Trade-off.** The new pass avoids the largest jumps but adds small corrections. In the intersection interval, 10 cm excursions numbered 3 with IMM, 332 in the trial and 47 in the new pass. Across 27,766 eligible camera observations, extrapolating 12 ticks at constant velocity gave a mean absolute projected box-center error of 8.94 px with IMM and 9.00 px with the new pass. On the 824 affected observations the error rose from 13.24 to 15.26 px. Later detections served only as evaluation targets. Matching a detector box cannot establish accuracy in metres.
+
+**Published 20 seconds.** Only 78 of 9,785 vehicle samples changed. Both IMM and the new pass had zero events over 10° or 1 m. The trial had two and one respectively. Lateral deviations above 10 cm numbered 29, 79 and 29 for IMM, trial and new pass. The 95th percentile rose slightly from 4.13 to 4.14 cm. Remaining errors include occlusions, uncertain depth and occasional delays when a vehicle turns.
+
+#### Reproduce locally
+
+Run the [joint export](#local-replay) with `--prefix 118 312` to check the initial portions independently. From `src/`, run `python -B -m unittest test_hw4_crossing test_hw4_motion_replay`. With the local inputs, run `python -B audit_hw4_world.py --audit <aligned-audit.json.gz> --replay <multi_vehicle_data.js>`. The audit selects `beforeHeading` and `frames` for this version. Its `innovation` block reports the capture thresholds. On older exports it selects the latest available pair. No recording, tracking data or scene bundle is distributed in this repository.
+
 ### Vehicle motion with camera checks
 
-In the local viewer, select **차량 추적 전후** or open `joint_fit.html?review=imm&sample=all`. The left pane replays the [previous world tracker](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-dd1f664). The right pane uses camera reprojection and an interacting multiple model (IMM) filter. The two views share the six camera clocks, calibration, 640 × 360 renderer, road photos and jointly fitted scene. Select **20초 전체 지표 보기** for numerical results, including excursions over 10 cm.
+In the local viewer, select **이전 IMM 전후** or open `joint_fit.html?review=imm&sample=all`. The left pane replays the [previous world tracker](https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-dd1f664). The right pane uses camera reprojection and an interacting multiple model (IMM) filter. The two views share the six camera clocks, calibration, 640 × 360 renderer, road photos and jointly fitted scene. Select **20초 전체 지표 보기** for numerical results, including excursions over 10 cm.
 
 | Scene | What to inspect |
 | --- | --- |
@@ -340,7 +376,7 @@ All-state lateral P95 fell in every interval. Across 35,536 overlapping windows,
 
 #### Reproduce the comparison
 
-Use the [local replay](#local-replay) command and the same synchronized mask cache. The export retains `beforeWorld` (after six-camera matching and motion classification), `beforeIMM` (previous world tracker), `frames` (new poses) and `imm` (per-pose diagnostics). Older exports without the last motion pass keep their original comparison. From `src/` run
+Use the [local replay](#local-replay) command and the same synchronized mask cache. The export retains `beforeWorld` (after six-camera matching and motion classification), `beforeIMM` (previous world tracker), `beforeHeading` (IMM poses), `frames` (latest poses) and `imm` (IMM diagnostics). Older exports without the last motion pass keep their original comparison. From `src/` run
 
 ```powershell
 python -B -m unittest test_hw4_body_projection test_hw4_parking_axis test_hw4_park_anchor test_hw4_vehicle_imm test_hw4_motion_review test_hw4_motion_replay
