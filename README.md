@@ -3,16 +3,18 @@
 By [Woo-Jeonghyeon](https://github.com/Woo-Jeonghyeon)
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-a8ebe3a/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/74eb1c065f46150c0bb18cfe635c0f4381bf1423/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-7bbd736/hw4-reality-view.mp4"><img src="https://raw.githubusercontent.com/Woo-Jeonghyeon/hw4-reality-view/ea4b47aea555a87898032aafc63781bde02d3261/hw4-preview.webp" width="640" alt="Six-second chase view of the reconstructed road, a box truck, and oncoming traffic"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-a8ebe3a/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-a8ebe3a">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
+  <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/download/demo-7bbd736/hw4-reality-view.mp4"><strong>Download the 20-second replay</strong></a> · 640 × 360 · 30 fps · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases/tag/demo-7bbd736">Release notes</a> · <a href="https://github.com/Woo-Jeonghyeon/hw4-reality-view/releases">All versions</a>
 </p>
 
 This project turns footage from six Tesla HW4 cameras into an elevated chase view. **3D Gaussian Splatting and camera textures** reconstruct the road and static scenery. A separate tracker aligns camera exposures, estimates how vehicles move and keeps each vehicle’s dimensions fixed as it passes between cameras.
 
-The preview loops from 4.5 to 10.5 seconds. The tracker checks each vehicle against its camera views and weighs three motion models for stopping, straight travel and turning. **On this 20-second replay**, median drift over half a second for stopped tracks fell from 33.35 to 25.83 cm. Moving vehicles’ 95th percentile lateral deviation fell from 3.73 to 3.28 cm. Image alignment got slightly worse. Across nine intervals of the same drive, median drift for stopped tracks rose from 5.80 to 7.04 cm. [See the paired measurements and limitations](docs/experiments.md#vehicle-motion-with-camera-checks).
+The preview loops from 4.5 to 10.5 seconds. **The new tracker estimates vehicle heading from silhouettes and past observations.** It limits the influence of uncertain depth when a vehicle crosses between camera views. Only 78 of 9,785 vehicle samples changed in the featured clip.
+
+Across nine intervals of one drive, the number of position corrections over 1 m fell from 6 to 0 compared with the previous release. Smaller lateral movements became more frequent. Windows with more than 10 cm of lateral deviation increased from 95 to 146. [See the comparison and limitations](docs/experiments.md#heading-and-position-continuity).
 
 The [local viewer](docs/experiments.md#viewer-controls) compares the previous and current tracks side by side. Open the settings for earlier tracker versions or compare a camera view with the recording. It also [compares vehicle tracks with six-camera occupancy and flow](docs/experiments.md#occupancy-and-motion). Tracking uses current and earlier observations. The video plays precomputed results at 30 fps. This independent research project has no affiliation with Tesla.
 
